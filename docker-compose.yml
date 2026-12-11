@@ -1,0 +1,17 @@
+services:
+  line-sandbox:
+    build: .
+    image: line-sandbox:local
+    ports:
+      - "127.0.0.1:4568:4568"
+    volumes:
+      - line_sandbox_data:/data
+    environment:
+      PUBLIC_URL: http://localhost:4568
+    # Lets webhook URLs such as http://host.docker.internal:3000/webhook reach the host on Linux too.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  line_sandbox_data:

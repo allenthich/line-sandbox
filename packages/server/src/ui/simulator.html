@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LINE Sandbox Simulator</title>
+    <style>
+      :root {
+        --green: #06c755;
+        --green-dark: #04a144;
+        --bg: #f4f6f8;
+        --panel: #ffffff;
+        --border: #dde2e7;
+        --text: #1f2933;
+        --muted: #6b7785;
+        --bubble-in: #8de08b;
+        --bubble-out: #ffffff;
+        --chat-bg: #a8bcd6;
+        --danger: #d64545;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: var(--text);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        height: 100vh;
+        display: grid;
+        grid-template-columns: 320px minmax(0, 1fr);
+      }
+      aside {
+        border-right: 1px solid var(--border);
+        background: var(--panel);
+        overflow-y: auto;
+        padding: 12px;
+        min-width: 0;
+      }
+      main {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr);
+        min-width: 0;
+        min-height: 0;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 12px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      h1::before {
+        content: "";
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        background: var(--green);
+      }
+      h2 {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        margin: 16px 0 6px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        border: 1px solid var(--border);
+        background: #fff;
+        border-radius: 6px;
+        padding: 5px 10px;
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--green);
+      }
+      button.primary {
+        background: var(--green);
+        border-color: var(--green);
+        color: #fff;
+      }
+      button.primary:hover {
+        background: var(--green-dark);
+      }
+      button.link {
+        border: none;
+        background: none;
+        color: var(--green-dark);
+        padding: 0;
+      }
+      input,
+      select {
+        font: inherit;
+        font-size: 13px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 5px 8px;
+        width: 100%;
+        min-width: 0;
+      }
+      ul.list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      ul.list li {
+        padding: 6px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      ul.list li:hover {
+        background: var(--bg);
+      }
+      ul.list li.active {
+        background: #e6f8ee;
+        font-weight: 600;
+      }
+      .avatar {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: #cfd8e3;
+        flex: none;
+        object-fit: cover;
+      }
+      form.stack,
+      .stack {
+        display: grid;
+        gap: 6px;
+        margin: 6px 0;
+      }
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px;
+        margin: 6px 0;
+        font-size: 12px;
+        display: grid;
+        gap: 6px;
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 92px minmax(0, 1fr) auto;
+        gap: 6px;
+        align-items: center;
+      }
+      .kv code {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11px;
+        background: var(--bg);
+        padding: 2px 4px;
+        border-radius: 4px;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      header.bar {
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+        padding: 8px 12px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header.bar .title {
+        font-weight: 600;
+        margin-right: auto;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .tabs button.active {
+        border-color: var(--green);
+        color: var(--green-dark);
+        font-weight: 600;
+      }
+      .view {
+        min-height: 0;
+        display: grid;
+      }
+      .chat {
+        display: grid;
+        grid-template-rows: minmax(0, 1fr) auto auto;
+        min-height: 0;
+        background: var(--chat-bg);
+      }
+      .feed {
+        overflow-y: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .msg {
+        max-width: min(70%, 420px);
+        display: grid;
+        gap: 4px;
+      }
+      .msg.inbound {
+        align-self: flex-end;
+      }
+      .msg.outbound {
+        align-self: flex-start;
+      }
+      .bubble {
+        padding: 8px 10px;
+        border-radius: 14px;
+        background: var(--bubble-out);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 14px;
+      }
+      .inbound .bubble {
+        background: var(--bubble-in);
+      }
+      .bubble img {
+        max-width: 100%;
+        border-radius: 8px;
+        display: block;
+      }
+      .bubble .alt {
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 6px;
+      }
+      .actions button {
+        font-size: 12px;
+        border-color: var(--green);
+        color: var(--green-dark);
+      }
+      .meta {
+        font-size: 10px;
+        color: #33415580;
+        display: flex;
+        gap: 6px;
+      }
+      .inbound .meta {
+        justify-content: flex-end;
+      }
+      details.raw {
+        font-size: 11px;
+      }
+      details.raw pre {
+        background: #fff;
+        padding: 6px;
+        border-radius: 6px;
+        overflow-x: auto;
+        max-height: 240px;
+      }
+      .composer {
+        display: grid;
+        grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+        gap: 6px;
+        padding: 8px;
+        background: var(--panel);
+        border-top: 1px solid var(--border);
+      }
+      .richmenu {
+        background: var(--panel);
+        border-top: 1px solid var(--border);
+      }
+      .richmenu-stage {
+        position: relative;
+        max-width: 520px;
+        margin: 0 auto;
+      }
+      .richmenu-stage img {
+        width: 100%;
+        display: block;
+      }
+      .richmenu-stage .area {
+        position: absolute;
+        border: 1px dashed transparent;
+        background: transparent;
+        border-radius: 0;
+        padding: 0;
+      }
+      .richmenu-stage .area:hover {
+        border-color: var(--green);
+        background: #06c75522;
+      }
+      .richmenu summary {
+        padding: 6px 12px;
+        font-size: 12px;
+        cursor: pointer;
+        color: var(--muted);
+      }
+      .deliveries {
+        overflow: auto;
+        padding: 12px;
+        background: var(--panel);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 12px;
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--border);
+        padding: 6px;
+        text-align: left;
+        vertical-align: top;
+      }
+      td.detail {
+        max-width: 420px;
+        overflow-wrap: anywhere;
+      }
+      .ok {
+        color: var(--green-dark);
+        font-weight: 600;
+      }
+      .fail {
+        color: var(--danger);
+        font-weight: 600;
+      }
+      .empty {
+        margin: auto;
+        color: #fff;
+        text-align: center;
+        padding: 24px;
+      }
+      #toast {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        background: var(--text);
+        color: #fff;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        opacity: 0;
+        transition: opacity 0.2s;
+        pointer-events: none;
+        max-width: 360px;
+      }
+      #toast.show {
+        opacity: 0.92;
+      }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>LINE Sandbox</h1>
+      <h2>Channels <button class="link" id="toggle-channel-form">+ New Channel</button></h2>
+      <form class="stack" id="channel-form" hidden>
+        <input name="name" placeholder="Bot name" />
+        <input name="webhookUrl" placeholder="Webhook URL (http://localhost:3000/webhook)" />
+        <input name="liffEndpointUrl" placeholder="LIFF endpoint URL (optional)" />
+        <button class="primary" type="submit">Create channel</button>
+      </form>
+      <ul class="list" id="channels"></ul>
+      <div id="channel-detail"></div>
+      <h2>Virtual Users <button class="link" id="toggle-user-form">+ New User</button></h2>
+      <form class="stack" id="user-form" hidden>
+        <input name="displayName" placeholder="Display name" required />
+        <input name="pictureUrl" placeholder="Picture URL (optional)" />
+        <input name="statusMessage" placeholder="Status message (optional)" />
+        <button class="primary" type="submit">Create user</button>
+      </form>
+      <ul class="list" id="users"></ul>
+    </aside>
+    <main>
+      <header class="bar">
+        <span class="title" id="chat-title">Select a channel and a user</span>
+        <span class="tabs">
+          <button data-tab="chat" class="active">Chat</button>
+          <button data-tab="webhooks">Webhook Deliveries</button>
+        </span>
+      </header>
+      <section class="view" id="view-chat">
+        <div class="chat">
+          <div class="feed" id="feed"><div class="empty">No conversation selected.</div></div>
+          <div class="composer">
+            <button id="follow" title="Send a follow event">Follow</button>
+            <button id="unfollow" title="Send an unfollow event">Unfollow</button>
+            <input id="text" placeholder="Type a message as the user…" autocomplete="off" />
+            <label>
+              <button type="button" id="pick-image">Image</button>
+              <input
+                type="file"
+                id="image"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                hidden
+              />
+            </label>
+            <button class="primary" id="send">Send</button>
+          </div>
+          <details class="richmenu" id="richmenu" open>
+            <summary id="richmenu-summary">Rich menu: none</summary>
+            <div class="richmenu-stage" id="richmenu-stage"></div>
+          </details>
+        </div>
+      </section>
+      <section class="view" id="view-webhooks" hidden>
+        <div class="deliveries">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Result</th>
+                <th>Status</th>
+                <th>Latency</th>
+                <th>Events</th>
+                <th>Response / error</th>
+              </tr>
+            </thead>
+            <tbody id="deliveries"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <div id="toast"></div>
+    <script>
+      "use strict";
+      const state = {
+        channels: [],
+        users: [],
+        channelId: sessionStorage.getItem("sandbox.channelId"),
+        userId: sessionStorage.getItem("sandbox.userId"),
+        tab: "chat",
+        feedKey: "",
+        menuKey: "",
+      };
+      const $ = (id) => document.getElementById(id);
+
+      // Builds DOM with textContent only, so untrusted strings never become markup.
+      function h(tag, props, ...children) {
+        const el = document.createElement(tag);
+        for (const [key, value] of Object.entries(props || {})) {
+          if (value === undefined || value === null || value === false) continue;
+          if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+          else if (key === "class") el.className = value;
+          else if (key === "style") Object.assign(el.style, value);
+          else el.setAttribute(key, String(value));
+        }
+        for (const child of children.flat()) {
+          if (child === undefined || child === null || child === false) continue;
+          el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+        }
+        return el;
+      }
+
+      function toast(message) {
+        const el = $("toast");
+        el.textContent = message;
+        el.classList.add("show");
+        clearTimeout(toast.timer);
+        toast.timer = setTimeout(() => el.classList.remove("show"), 3000);
+      }
+
+      async function api(path, options = {}) {
+        const response = await fetch(path, {
+          ...options,
+          headers: { "content-type": "application/json", ...(options.headers || {}) },
+        });
+        const text = await response.text();
+        const body = text ? JSON.parse(text) : {};
+        if (!response.ok) throw new Error(body.message || `HTTP ${response.status}`);
+        return body;
+      }
+
+      const safeUrl = (value) => {
+        try {
+          const url = new URL(value, location.href);
+          return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
+        } catch {
+          return null;
+        }
+      };
+      const channel = () => state.channels.find((c) => c.channelId === state.channelId);
+      const user = () => state.users.find((u) => u.userId === state.userId);
+
+      async function loadChannels() {
+        state.channels = (await api("/_sandbox/channels")).channels;
+        if (!channel()) state.channelId = state.channels[0]?.channelId ?? null;
+        renderChannels();
+        await loadUsers();
+      }
+
+      async function loadUsers() {
+        state.users = state.channelId
+          ? (await api(`/_sandbox/users?channelId=${encodeURIComponent(state.channelId)}`)).users
+          : [];
+        if (!user()) state.userId = state.users[0]?.userId ?? null;
+        persist();
+        renderUsers();
+        state.feedKey = "";
+        state.menuKey = "";
+        await refresh();
+      }
+
+      function persist() {
+        state.channelId
+          ? sessionStorage.setItem("sandbox.channelId", state.channelId)
+          : sessionStorage.removeItem("sandbox.channelId");
+        state.userId
+          ? sessionStorage.setItem("sandbox.userId", state.userId)
+          : sessionStorage.removeItem("sandbox.userId");
+      }
+
+      function copyRow(label, value) {
+        return h(
+          "div",
+          { class: "kv" },
+          h("span", { class: "muted" }, label),
+          h("code", { title: value }, value),
+          h(
+            "button",
+            {
+              type: "button",
+              onclick: () =>
+                navigator.clipboard.writeText(value).then(() => toast(`${label} copied`)),
+            },
+            "Copy",
+          ),
+        );
+      }
+
+      function renderChannels() {
+        $("channels").replaceChildren(
+          ...state.channels.map((c) =>
+            h(
+              "li",
+              {
+                class: c.channelId === state.channelId ? "active" : "",
+                title: c.channelId,
+                onclick: () => {
+                  state.channelId = c.channelId;
+                  state.userId = null;
+                  renderChannels();
+                  loadUsers().catch((e) => toast(e.message));
+                },
+              },
+              h("span", { class: "avatar" }),
+              c.name,
+            ),
+          ),
+        );
+        const c = channel();
+        if (!c) {
+          $("channel-detail").replaceChildren(
+            h("p", { class: "muted" }, "Create a channel to start."),
+          );
+          return;
+        }
+        const webhook = h("input", { value: c.webhookUrl || "", placeholder: "Webhook URL" });
+        const active = h("input", { type: "checkbox", style: { width: "auto" } });
+        active.checked = c.webhookActive;
+        $("channel-detail").replaceChildren(
+          h(
+            "div",
+            { class: "card" },
+            copyRow("Channel ID", c.channelId),
+            copyRow("Secret", c.channelSecret),
+            copyRow("Access token", c.channelAccessToken),
+            copyRow("Login ch. ID", c.loginChannelId),
+            copyRow("Login token", c.loginChannelAccessToken),
+            copyRow("Bot user ID", c.botUserId),
+            ...c.liffApps.map((app) => copyRow("LIFF ID", app.liffId)),
+            h(
+              "div",
+              { class: "stack" },
+              webhook,
+              h(
+                "label",
+                { style: { display: "flex", gap: "6px", alignItems: "center" } },
+                active,
+                "Webhook active",
+              ),
+              h(
+                "div",
+                { style: { display: "flex", gap: "6px" } },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    onclick: async () => {
+                      try {
+                        await api(`/_sandbox/channels/${encodeURIComponent(c.channelId)}`, {
+                          method: "PATCH",
+                          body: JSON.stringify({
+                            webhookUrl: webhook.value.trim() || null,
+                            webhookActive: active.checked,
+                          }),
+                        });
+                        toast("Webhook saved");
+                        await loadChannels();
+                      } catch (e) {
+                        toast(e.message);
+                      }
+                    },
+                  },
+                  "Save webhook",
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    onclick: async () => {
+                      if (!confirm(`Delete channel ${c.name}?`)) return;
+                      await api(`/_sandbox/channels/${encodeURIComponent(c.channelId)}`, {
+                        method: "DELETE",
+                      });
+                      state.channelId = null;
+                      await loadChannels();
+                    },
+                  },
+                  "Delete",
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      function renderUsers() {
+        $("users").replaceChildren(
+          ...state.users.map((u) => {
+            const picture = safeUrl(u.pictureUrl || "");
+            return h(
+              "li",
+              {
+                class: u.userId === state.userId ? "active" : "",
+                title: u.userId,
+                onclick: () => {
+                  state.userId = u.userId;
+                  persist();
+                  renderUsers();
+                  state.feedKey = "";
+                  state.menuKey = "";
+                  refresh();
+                },
+              },
+              picture
+                ? h("img", { class: "avatar", src: picture, alt: "" })
+                : h("span", { class: "avatar" }),
+              u.displayName,
+            );
+          }),
+        );
+        const c = channel();
+        const u = user();
+        $("chat-title").textContent =
+          c && u ? `${u.displayName} ↔ ${c.name}` : "Select a channel and a user";
+      }
+
+      // Same origin and a whole-path-segment prefix, so http://localhost:5173.evil.example
+      // or /liff-other never count as under http://localhost:5173/liff.
+      function isUnderEndpoint(uri, endpoint) {
+        try {
+          const target = new URL(uri);
+          const base = new URL(endpoint);
+          if (target.origin !== base.origin) return false;
+          const prefix = base.pathname.replace(/\/+$/, "");
+          return (
+            prefix === "" || target.pathname === prefix || target.pathname.startsWith(`${prefix}/`)
+          );
+        } catch {
+          return false;
+        }
+      }
+
+      // LIFF links open the registered endpoint with the virtual user's sandbox token.
+      function resolveUri(uri) {
+        const c = channel();
+        const u = user();
+        const apps = c ? c.liffApps : [];
+        let target = uri;
+        let isLiff = false;
+        const match = /^https:\/\/liff\.line\.me\/([^/?#]+)([^?#]*)(\?[^#]*)?/.exec(uri);
+        if (match) {
+          const app = apps.find((a) => a.liffId === match[1]);
+          if (app && safeUrl(app.view.url)) {
+            const url = new URL(app.view.url);
+            if (match[2]) url.pathname = url.pathname.replace(/\/$/, "") + match[2];
+            new URLSearchParams(match[3] || "").forEach((v, k) => url.searchParams.set(k, v));
+            target = url.toString();
+            isLiff = true;
+          }
+        } else {
+          isLiff = apps.some((a) => isUnderEndpoint(uri, a.view.url));
+        }
+        const safe = safeUrl(target);
+        if (!safe || !isLiff || !u) return safe;
+        const url = new URL(safe);
+        url.searchParams.set("sandbox_token", u.accessToken);
+        url.searchParams.set("sandbox_user_id", u.userId);
+        return url.toString();
+      }
+
+      async function sendEvent(payload) {
+        const c = channel();
+        const u = user();
+        if (!c || !u) return toast("Select a channel and a user first");
+        try {
+          const result = await api("/_sandbox/events", {
+            method: "POST",
+            body: JSON.stringify({ channelId: c.channelId, userId: u.userId, ...payload }),
+          });
+          const d = result.delivery;
+          if (!d) toast(`${payload.type} recorded (no active webhook)`);
+          else if (!d.success)
+            toast(`Webhook failed: ${d.reason} ${d.statusCode ?? ""} ${d.error ?? ""}`);
+          await refresh();
+        } catch (e) {
+          toast(e.message);
+        }
+      }
+
+      function runAction(action) {
+        if (!action || typeof action !== "object") return;
+        if (action.type === "uri") {
+          const url = resolveUri(String(action.uri || ""));
+          if (url) window.open(url, "_blank", "noopener");
+          else toast("Refusing to open a non-http(s) URI");
+        } else if (action.type === "postback" || action.type === "datetimepicker") {
+          sendEvent({ type: "postback", data: String(action.data ?? "") });
+        } else if (action.type === "message") {
+          sendEvent({ type: "text", text: String(action.text ?? action.label ?? "") });
+        } else {
+          toast(`Action type ${action.type} is not simulated`);
+        }
+      }
+
+      const ACTION_TYPES = new Set([
+        "postback",
+        "uri",
+        "message",
+        "datetimepicker",
+        "camera",
+        "cameraRoll",
+        "location",
+        "richmenuswitch",
+        "clipboard",
+      ]);
+
+      // Walks Flex/Template/quick-reply JSON for readable text and tappable actions.
+      function collect(node, out, isAction) {
+        if (Array.isArray(node)) return node.forEach((n) => collect(n, out, false));
+        if (!node || typeof node !== "object") return;
+        if (isAction && ACTION_TYPES.has(node.type)) {
+          out.actions.push(node);
+          return;
+        }
+        if ((node.type === "text" || node.type === "span") && typeof node.text === "string")
+          out.texts.push(node.text);
+        for (const key of ["title", "text"]) {
+          if (
+            node.type !== "text" &&
+            node.type !== "span" &&
+            node.type !== "message" &&
+            typeof node[key] === "string"
+          )
+            out.texts.push(node[key]);
+        }
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "action" || key === "defaultAction") collect(value, out, true);
+          else if (key === "actions")
+            (Array.isArray(value) ? value : []).forEach((a) => collect(a, out, true));
+          else if (typeof value === "object") collect(value, out, false);
+        }
+      }
+
+      function renderMessage(m) {
+        const msg = m.message || {};
+        const body = h("div", { class: "bubble" });
+        const out = { texts: [], actions: [] };
+        if (msg.type === "text" || msg.type === "textV2") {
+          body.append(String(msg.text ?? ""));
+          if (msg.quickReply) collect(msg.quickReply, out, false);
+        } else if (msg.type === "image") {
+          const src =
+            m.direction === "inbound"
+              ? `/_sandbox/messages/${encodeURIComponent(msg.id)}/content`
+              : safeUrl(msg.previewImageUrl || msg.originalContentUrl || "");
+          body.append(src ? h("img", { src, alt: "image" }) : "[image]");
+        } else if (msg.type === "sticker") {
+          body.append(`[sticker ${msg.packageId}/${msg.stickerId}]`);
+        } else if (msg.type === "flex" || msg.type === "template" || msg.type === "imagemap") {
+          body.append(h("div", { class: "alt" }, `${msg.type}: ${msg.altText ?? ""}`));
+          collect(msg.contents || msg.template || msg.actions, out, false);
+          if (msg.type === "imagemap")
+            (msg.actions || []).forEach((a) =>
+              out.actions.push(
+                a.type === "uri"
+                  ? { type: "uri", uri: a.linkUri, label: a.label || a.linkUri }
+                  : { type: "message", text: a.text, label: a.label || a.text },
+              ),
+            );
+          if (msg.quickReply) collect(msg.quickReply, out, false);
+          body.append(out.texts.join("\n"));
+        } else {
+          body.append(`[${msg.type ?? "unknown"} message]`);
+        }
+        if (out.actions.length) {
+          body.append(
+            h(
+              "div",
+              { class: "actions" },
+              out.actions.map((action) =>
+                h(
+                  "button",
+                  { type: "button", title: action.type, onclick: () => runAction(action) },
+                  action.label ||
+                    action.displayText ||
+                    action.text ||
+                    action.data ||
+                    action.uri ||
+                    action.type,
+                ),
+              ),
+            ),
+          );
+        }
+        return h(
+          "div",
+          { class: `msg ${m.direction}` },
+          body,
+          h(
+            "div",
+            { class: "meta" },
+            h("span", {}, m.source),
+            h("span", {}, new Date(m.createdAt).toLocaleTimeString()),
+          ),
+          h(
+            "details",
+            { class: "raw" },
+            h("summary", {}, "JSON"),
+            h("pre", {}, JSON.stringify(msg, null, 2)),
+          ),
+        );
+      }
+
+      async function refreshFeed() {
+        const c = channel();
+        const u = user();
+        if (!c || !u) {
+          $("feed").replaceChildren(h("div", { class: "empty" }, "Select a channel and a user."));
+          return;
+        }
+        const { messages } = await api(
+          `/_sandbox/messages?channelId=${encodeURIComponent(c.channelId)}&userId=${encodeURIComponent(u.userId)}&limit=200`,
+        );
+        const key = `${c.channelId}:${u.userId}:${messages.length}:${messages.at(-1)?.seq ?? 0}`;
+        if (key === state.feedKey) return;
+        state.feedKey = key;
+        const feed = $("feed");
+        feed.replaceChildren(
+          ...(messages.length
+            ? messages.map(renderMessage)
+            : [h("div", { class: "empty" }, "No messages yet. Try Follow or send a text.")]),
+        );
+        feed.scrollTop = feed.scrollHeight;
+      }
+
+      async function refreshRichMenu() {
+        const c = channel();
+        const u = user();
+        const stage = $("richmenu-stage");
+        if (!c) {
+          stage.replaceChildren();
+          return;
+        }
+        const active = await api(
+          `/_sandbox/richmenus/active?channelId=${encodeURIComponent(c.channelId)}${u ? `&userId=${encodeURIComponent(u.userId)}` : ""}`,
+        );
+        const key = JSON.stringify([active.richMenu?.richMenuId, active.source]);
+        if (key === state.menuKey) return;
+        state.menuKey = key;
+        if (!active.richMenu) {
+          $("richmenu-summary").textContent = "Rich menu: none";
+          stage.replaceChildren();
+          return;
+        }
+        const menu = active.richMenu;
+        $("richmenu-summary").textContent =
+          `Rich menu (${active.source}): ${menu.name} — ${menu.chatBarText}`;
+        const { width, height } = menu.size;
+        stage.replaceChildren(
+          h("img", { src: active.imageUrl, alt: menu.name }),
+          ...menu.areas.map((area) =>
+            h("button", {
+              type: "button",
+              class: "area",
+              title: `${area.action.type}: ${area.action.label || area.action.data || area.action.uri || area.action.text || ""}`,
+              style: {
+                left: `${(area.bounds.x / width) * 100}%`,
+                top: `${(area.bounds.y / height) * 100}%`,
+                width: `${(area.bounds.width / width) * 100}%`,
+                height: `${(area.bounds.height / height) * 100}%`,
+              },
+              onclick: () => runAction(area.action),
+            }),
+          ),
+        );
+      }
+
+      async function refreshDeliveries() {
+        const c = channel();
+        const { deliveries } = await api(
+          `/_sandbox/webhooks?limit=100${c ? `&channelId=${encodeURIComponent(c.channelId)}` : ""}`,
+        );
+        $("deliveries").replaceChildren(
+          ...deliveries.map((d) =>
+            h(
+              "tr",
+              {},
+              h("td", {}, new Date(d.createdAt).toLocaleTimeString()),
+              h("td", { class: d.success ? "ok" : "fail" }, d.success ? "OK" : d.reason),
+              h("td", {}, d.statusCode ?? "—"),
+              h("td", {}, `${d.latencyMs} ms`),
+              h("td", {}, (d.requestBody.events || []).map((e) => e.type).join(", ") || "(test)"),
+              h("td", { class: "detail" }, d.error ? `${d.error}\n` : "", d.responseBody ?? ""),
+            ),
+          ),
+        );
+      }
+
+      async function refresh() {
+        try {
+          if (state.tab === "chat") await Promise.all([refreshFeed(), refreshRichMenu()]);
+          else await refreshDeliveries();
+        } catch (e) {
+          toast(e.message);
+        }
+      }
+
+      function sendText() {
+        const input = $("text");
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = "";
+        sendEvent({ type: "text", text });
+      }
+
+      $("send").addEventListener("click", sendText);
+      $("text").addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.isComposing) sendText();
+      });
+      $("follow").addEventListener("click", () => sendEvent({ type: "follow" }));
+      $("unfollow").addEventListener("click", () => sendEvent({ type: "unfollow" }));
+      $("pick-image").addEventListener("click", () => $("image").click());
+      $("image").addEventListener("change", () => {
+        const file = $("image").files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const imageBase64 = String(reader.result).split(",")[1] || "";
+          sendEvent({ type: "image", imageBase64, contentType: file.type || "image/jpeg" });
+          $("image").value = "";
+        };
+        reader.readAsDataURL(file);
+      });
+      $("toggle-channel-form").addEventListener(
+        "click",
+        () => ($("channel-form").hidden = !$("channel-form").hidden),
+      );
+      $("toggle-user-form").addEventListener(
+        "click",
+        () => ($("user-form").hidden = !$("user-form").hidden),
+      );
+      $("channel-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const form = new FormData(e.target);
+        const body = {};
+        for (const [key, value] of form) if (String(value).trim()) body[key] = String(value).trim();
+        try {
+          const created = await api("/_sandbox/channels", {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+          state.channelId = created.channelId;
+          e.target.reset();
+          e.target.hidden = true;
+          await loadChannels();
+        } catch (error) {
+          toast(error.message);
+        }
+      });
+      $("user-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!state.channelId) return toast("Create a channel first");
+        const form = new FormData(e.target);
+        const body = { channelId: state.channelId };
+        for (const [key, value] of form) if (String(value).trim()) body[key] = String(value).trim();
+        try {
+          const created = await api("/_sandbox/users", {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+          state.userId = created.userId;
+          e.target.reset();
+          e.target.hidden = true;
+          await loadUsers();
+        } catch (error) {
+          toast(error.message);
+        }
+      });
+      document.querySelectorAll("[data-tab]").forEach((button) =>
+        button.addEventListener("click", () => {
+          state.tab = button.dataset.tab;
+          document
+            .querySelectorAll("[data-tab]")
+            .forEach((b) => b.classList.toggle("active", b === button));
+          $("view-chat").hidden = state.tab !== "chat";
+          $("view-webhooks").hidden = state.tab !== "webhooks";
+          refresh();
+        }),
+      );
+
+      loadChannels().catch((e) => toast(e.message));
+      setInterval(() => {
+        if (!document.hidden) refresh();
+      }, 1500);
+    </script>
+  </body>
+</html>

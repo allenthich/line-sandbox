@@ -1,0 +1,33 @@
+{
+  "name": "@line-sandbox/liff",
+  "version": "0.0.0",
+  "description": "A @line/liff adapter that runs against line-sandbox locally and delegates to the real SDK in production.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./sandbox": {
+      "types": "./dist/sandbox.d.ts",
+      "default": "./dist/sandbox.js"
+    }
+  },
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "peerDependencies": {
+    "@line/liff": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@line/liff": {
+      "optional": true
+    }
+  }
+}

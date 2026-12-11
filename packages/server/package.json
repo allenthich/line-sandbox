@@ -1,0 +1,19 @@
+{
+  "name": "@line-sandbox/server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "LINE platform emulator: Messaging API, LINE Login, LIFF, a sandbox control API and a simulator UI.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && cp -R src/ui dist/",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.1.7",
+    "effect": "4.1.7"
+  },
+  "devDependencies": {
+    "@line/bot-sdk": "7.7.0"
+  }
+}
