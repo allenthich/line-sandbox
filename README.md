@@ -115,18 +115,29 @@ Access Token API.
 
 ## LIFF apps: `@line-sandbox/liff`
 
-```ts
-import { createLiffAdapter } from "@line-sandbox/liff";
+Drop-in replacement for `import liff from "@line/liff"` — configure once in your app's
+entrypoint (for example `main.tsx`), then swap the import line and keep every existing
+`liff.init({ liffId })` / `liff.*` call unchanged:
 
-const liff = createLiffAdapter({
-  liffId: import.meta.env.VITE_LIFF_ID,
-  sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL, // unset in production
-  channelId: import.meta.env.VITE_LINE_SANDBOX_CHANNEL_ID, // for sendMessages
+```ts
+// main.tsx
+import { configureLiff } from "@line-sandbox/liff";
+
+configureLiff({
+  sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL, // unset in production -> real @line/liff
+  channelId: import.meta.env.VITE_LINE_SANDBOX_CHANNEL_ID, // optional, for sendMessages
 });
-await liff.init();
+
+// Existing components: 1-line import swap, zero call-site changes
+import liff from "@line-sandbox/liff";
+
+await liff.init({ liffId: store.liffId });
 if (!liff.isLoggedIn()) await liff.login();
 const profile = await liff.getProfile();
 ```
+
+(`createLiffAdapter({ liffId, sandboxUrl })` is also exported when you want an explicit
+instance instead of the module singleton.)
 
 - Call `init()` before anything else, in both modes.
 - **Live mode** (no `sandboxUrl`): every call goes to `@line/liff` (an optional peer

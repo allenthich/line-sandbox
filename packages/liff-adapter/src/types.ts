@@ -108,6 +108,40 @@ export interface LiffEnvironment {
   readonly language: string | undefined;
 }
 
+export interface LiffInitConfig {
+  readonly liffId: string;
+  readonly withLoginOnExternalBrowser?: boolean | undefined;
+}
+
+/** Module-level configuration for the drop-in default `liff` export (`configureLiff`). */
+export type LiffConfig = Omit<LiffAdapterOptions, "liffId" | "withLoginOnExternalBrowser">;
+
+/** Drop-in replacement for `@line/liff`'s default export (`import liff from "@line-sandbox/liff"`). */
+export interface DropInLiff {
+  /** `"live"` delegates to `@line/liff`; `"sandbox"` talks to a line-sandbox server. */
+  readonly mode: "live" | "sandbox";
+  /** The LIFF ID passed to `init()`, or `null` before initialization succeeds. */
+  readonly id: string | null;
+  /** Resolves once `init()` succeeds. */
+  readonly ready: Promise<void>;
+  init(config: LiffInitConfig): Promise<void>;
+  isLoggedIn(): boolean;
+  login(options?: LiffLoginOptions): Promise<void>;
+  logout(): void;
+  getAccessToken(): string | null;
+  getIDToken(): string | null;
+  getDecodedIDToken(): LiffDecodedIdToken | null;
+  getProfile(): Promise<LiffProfile>;
+  isInClient(): boolean;
+  getOS(): LiffOS | undefined;
+  getLanguage(): string;
+  getVersion(): string;
+  closeWindow(): void;
+  openWindow(params: LiffOpenWindowParams): void;
+  sendMessages(messages: ReadonlyArray<LiffMessage>): Promise<void>;
+  getContext(): LiffContext | null;
+}
+
 export interface LiffAdapterOptions {
   readonly liffId: string;
   /** Set (local, CI, QA) to run against line-sandbox; leave empty in production. */

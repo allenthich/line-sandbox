@@ -1,3 +1,4 @@
+import { createDropInLiff } from "./dropin.ts";
 import { createLiveClient } from "./live.ts";
 import { LiffSandboxError } from "./shared.ts";
 import type { LiffAdapterOptions, LiffClient } from "./types.ts";
@@ -72,5 +73,9 @@ export const createLiffAdapter = (options: LiffAdapterOptions): LiffClient => {
   return createLazySandboxClient({ ...options, sandboxUrl: options.sandboxUrl });
 };
 
+const { liff, configureLiff, resetLiff } = createDropInLiff(createLiffAdapter);
+
+export { configureLiff, liff, resetLiff };
+export default liff;
 export { LiffSandboxError, TOKEN_KEY, TOKEN_PARAM, USER_ID_KEY, USER_ID_PARAM } from "./shared.ts";
 export type * from "./types.ts";
