@@ -1,40 +1,44 @@
 # @line-sandbox/liff
 
-Drop-in wrapper around `@line/liff` that runs against [line-sandbox](../../README.md) in
-local/CI/QA environments and delegates directly to the real `@line/liff` SDK (optional peer
-dependency) in production.
+`@line-sandbox/liff` is a drop-in wrapper around `@line/liff`. In local, CI,
+and QA environments, it runs your LIFF app against
+[line-sandbox](/README.md). In production, it delegates to the real `@line/liff`
+SDK, an optional peer dependency.
 
-## Quickest migration (1-line import swap)
+## Migrate with a one-line import swap
 
-Configure once in your app entrypoint (for example `main.tsx`):
+Configure the adapter once in your app's entry point, for example `main.tsx`:
 
 ```ts
 import { configureLiff } from "@line-sandbox/liff";
 
 configureLiff({
   sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL, // leave unset in production
-  allowNonLocalhost: import.meta.env.VITE_LINE_SANDBOX_ALLOW_REMOTE === "true",
+  channelId: import.meta.env.VITE_LINE_SANDBOX_CHANNEL_ID, // optional, for sendMessages
 });
 ```
 
-Then replace `import liff from "@line/liff"` with `import liff from "@line-sandbox/liff"` —
-every existing `liff.init({ liffId })`, `liff.isLoggedIn()`, `liff.login()`,
-`liff.getAccessToken()`, `liff.getProfile()`, `liff.id`, and `liff.ready` call stays unchanged:
+Then replace `import liff from "@line/liff"` with
+`import liff from "@line-sandbox/liff"`. Your existing `liff.init({ liffId })`,
+`liff.isLoggedIn()`, `liff.login()`, `liff.getAccessToken()`,
+`liff.getProfile()`, `liff.id`, and `liff.ready` calls stay unchanged:
 
 ```ts
 import liff from "@line-sandbox/liff";
 
-await liff.init({ liffId: store.liffId });
+await liff.init({ liffId: "<your LIFF ID>" });
 if (!liff.isLoggedIn()) await liff.login();
 const profile = await liff.getProfile();
 ```
 
-If you prefer zero source edits in a Vite app, alias `@line/liff` to `@line-sandbox/liff` in
+To avoid swapping imports across files in a Vite app, keep `configureLiff()` in
+your entry point and alias `@line/liff` to `@line-sandbox/liff` in
 `vite.config.ts` only when `VITE_LINE_SANDBOX_URL` is set.
 
-## Explicit instance factory
+## Create an explicit instance
 
-For tests or isolated instances, `createLiffAdapter(options)` creates a standalone `LiffClient`:
+For tests or isolated instances, `createLiffAdapter(options)` creates a
+standalone `LiffClient` instead of the module singleton:
 
 ```ts
 import { createLiffAdapter } from "@line-sandbox/liff";
@@ -46,4 +50,36 @@ const liff = createLiffAdapter({
 await liff.init();
 ```
 
-See the [repository README](../../README.md) for sandbox-mode behavior and options.
+## Adapter modes
+
+Call `init()` before any other method, in both modes. For every option, see
+`LiffAdapterOptions` in [`src/types.ts`](src/types.ts).
+
+### Live mode
+
+Without `sandboxUrl`, every call goes to `@line/liff`. The adapter loads it with
+`import("@line/liff")`, or you pass it as `liveLiff`. The sandbox client is a
+separate chunk that only sandbox mode imports, so live mode never loads it.
+
+### Sandbox mode
+
+- Sandbox mode refuses to start on a page served from a host other than
+  `localhost`, `127.0.0.1`, or `[::1]`, so a production build with a stray
+  `sandboxUrl` fails. For a shared QA host, pass `allowNonLocalhost: true`.
+- The simulator opens LIFF links with `?sandbox_token=…&sandbox_user_id=…`. The
+  adapter verifies the token with `/oauth2/v2.1/verify`, keeps it in
+  `sessionStorage`, and removes it from the address bar.
+- Without a token, `login()` calls `onSelectUser(users)` if you pass it.
+  Otherwise, it picks `defaultUserId`, or the first user (of `channelId`, when
+  set).
+- `getProfile()` calls the sandbox's `/v2/profile`, and `sendMessages()` posts
+  text messages as events to `/_sandbox/events`. `sendMessages()` needs
+  `channelId`.
+- `getIDToken()` returns `null`, because the sandbox issues no signed ID tokens.
+  Send the access token to your server and verify it there.
+
+## Switch virtual users
+
+`mountPersonaSwitcher({ sandboxUrl, channelId })` from
+`@line-sandbox/liff/sandbox` adds a floating user picker to a development page.
+Picking a user reloads the page with that user's `sandbox_token`.
