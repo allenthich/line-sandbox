@@ -14,6 +14,37 @@ only. Report problems in this repository's GitHub issue tracker.
 | [`@line-sandbox/server`](packages/server)     | Effect v4 HTTP server, SQLite storage, simulator UI, Docker image.           |
 | [`@line-sandbox/liff`](packages/liff-adapter) | Drop-in `@line/liff` adapter: real SDK in production, the sandbox elsewhere. |
 
+## How it works
+
+In development and CI, `line-sandbox` sits in place of LINE for both your bot
+server and your LIFF app (`@line-sandbox/liff`):
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Dev as Simulator / Test
+  participant Sandbox as line-sandbox
+  participant Bot as Your bot server
+  participant LIFF as LIFF app
+
+  rect rgba(59, 130, 246, 0.08)
+    note over Dev,Bot: Messaging API loop
+    Dev->>Sandbox: POST /_sandbox/channels & /_sandbox/users
+    Dev->>Sandbox: POST /_sandbox/events (text, image, postback)
+    Sandbox->>Bot: POST webhookUrl (X-Line-Signature, replyToken)
+    Bot->>Sandbox: POST /v2/bot/message/reply (Bearer channelAccessToken)
+    Sandbox-->>Dev: Render reply in simulator / GET /_sandbox/messages
+  end
+
+  rect rgba(16, 185, 129, 0.08)
+    note over Dev,LIFF: LIFF and LINE Login loop
+    Dev->>LIFF: Open LIFF URL (?sandbox_token=...)
+    LIFF->>Sandbox: GET /oauth2/v2.1/verify & /v2/profile
+    LIFF->>Bot: Send user accessToken to your API
+    Bot->>Sandbox: GET /oauth2/v2.1/verify & /v2/profile
+  end
+```
+
 ## Run the sandbox
 
 Start the sandbox with Docker Compose. It serves `http://localhost:4568` and
