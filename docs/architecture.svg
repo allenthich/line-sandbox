@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 744 436" width="744" height="436" role="img" aria-label="line-sandbox high-level architecture diagram">
+  <style>
+    :root {
+      --canvas: #fafaf9;
+      --fg: #18181b;
+      --muted: #52525b;
+      --card: #ffffff;
+      --border: #d4d4d8;
+      --border-strong: #a1a1aa;
+      --zone-dev-fill: rgba(113, 113, 122, 0.08);
+      --zone-dev-stroke: #d4d4d8;
+      --zone-sb-fill: rgba(37, 99, 235, 0.07);
+      --zone-sb-stroke: rgba(37, 99, 235, 0.35);
+      --sb-accent: #2563eb;
+      --zone-app-fill: rgba(5, 150, 105, 0.07);
+      --zone-app-stroke: rgba(5, 150, 105, 0.35);
+      --app-accent: #059669;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --canvas: #0d1117;
+        --fg: #e6edf3;
+        --muted: #9198a1;
+        --card: #161b22;
+        --border: #30363d;
+        --border-strong: #484f58;
+        --zone-dev-fill: rgba(139, 148, 158, 0.08);
+        --zone-dev-stroke: #30363d;
+        --zone-sb-fill: rgba(88, 166, 255, 0.09);
+        --zone-sb-stroke: rgba(88, 166, 255, 0.4);
+        --sb-accent: #58a6ff;
+        --zone-app-fill: rgba(63, 185, 80, 0.09);
+        --zone-app-stroke: rgba(63, 185, 80, 0.4);
+        --app-accent: #3fb950;
+      }
+    }
+    text {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+    .canvas { fill: var(--canvas); }
+    .zone { fill: var(--zone-dev-fill); stroke: var(--zone-dev-stroke); stroke-width: 1.25; }
+    .zone-sandbox { fill: var(--zone-sb-fill); stroke: var(--zone-sb-stroke); stroke-width: 1.5; }
+    .zone-app { fill: var(--zone-app-fill); stroke: var(--zone-app-stroke); stroke-width: 1.25; }
+    .zone-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      fill: var(--muted);
+    }
+    .zone-title-sb { fill: var(--sb-accent); }
+    .zone-title-app { fill: var(--app-accent); }
+    .node { fill: var(--card); stroke: var(--border); stroke-width: 1.4; }
+    .node-accent { fill: var(--card); stroke: var(--sb-accent); stroke-width: 1.5; }
+    .node-prod { fill: var(--card); stroke: var(--border-strong); stroke-width: 1.4; stroke-dasharray: 5 3; }
+    .node-title { fill: var(--fg); font-size: 12px; font-weight: 600; text-anchor: middle; }
+    .node-sub {
+      fill: var(--muted);
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      text-anchor: middle;
+    }
+    .node-sub-sans { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+    .edge { stroke: var(--fg); stroke-width: 1.5; fill: none; }
+    .edge-dashed { stroke: var(--muted); stroke-width: 1.4; stroke-dasharray: 5 3; fill: none; }
+    .edge-link { stroke: var(--border-strong); stroke-width: 1.3; fill: none; }
+    .edge-label-bg { fill: var(--canvas); }
+    .edge-label-bg-app { fill: var(--card); stroke: var(--border); stroke-width: 0.75; }
+    .edge-label {
+      fill: var(--muted);
+      font-size: 9.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      text-anchor: middle;
+    }
+    .edge-label-sans { fill: var(--muted); font-size: 9.5px; text-anchor: middle; }
+    .arrow-fg { fill: var(--fg); }
+    .arrow-muted { fill: var(--muted); }
+  </style>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" class="arrow-fg" />
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" class="arrow-muted" />
+    </marker>
+  </defs>
+
+  <rect class="canvas" width="744" height="436" rx="12" />
+
+  <!-- Zone 1: Dev / CI / QA -->
+  <rect class="zone" x="14" y="16" width="150" height="250" rx="10" />
+  <text class="zone-title" x="26" y="36">Dev, CI, and QA</text>
+
+  <g transform="translate(24, 54)">
+    <rect class="node" width="130" height="58" rx="8" />
+    <text class="node-title" x="65" y="24">Simulator UI</text>
+    <text class="node-sub" x="65" y="42">GET /</text>
+  </g>
+  <g transform="translate(24, 152)">
+    <rect class="node" width="130" height="58" rx="8" />
+    <text class="node-title" x="65" y="24">Tests &amp; scripts</text>
+    <text class="node-sub" x="65" y="42">/_sandbox/*</text>
+  </g>
+
+  <!-- Zone 2: line-sandbox -->
+  <rect class="zone-sandbox" x="200" y="16" width="210" height="294" rx="10" />
+  <text class="zone-title zone-title-sb" x="214" y="36">line-sandbox (:4568)</text>
+
+  <g transform="translate(222, 54)">
+    <rect class="node-accent" width="176" height="58" rx="8" />
+    <text class="node-title" x="88" y="24">Control API &amp; UI</text>
+    <text class="node-sub-sans" x="88" y="42">channels · users · events</text>
+  </g>
+
+  <g transform="translate(222, 144)">
+    <rect class="node-accent" width="176" height="66" rx="8" />
+    <text class="node-title" x="88" y="23">Emulated LINE APIs</text>
+    <text class="node-sub" x="88" y="40">/v2/bot/* · /oauth2/*</text>
+    <text class="node-sub" x="88" y="54">/v2/profile · /liff/v1/*</text>
+  </g>
+
+  <!-- SQLite cylinder -->
+  <g transform="translate(246, 240)">
+    <path class="node" d="M 0 12 L 0 44 C 0 50 28 54 64 54 C 100 54 128 50 128 44 L 128 12 Z" />
+    <ellipse class="node" cx="64" cy="12" rx="64" ry="10" />
+    <text class="node-title" x="64" y="34">SQLite</text>
+    <text class="node-sub" x="64" y="47">WAL or :memory:</text>
+  </g>
+
+  <!-- Internal links to SQLite -->
+  <path class="edge-link" d="M 222 102 L 211 102 L 211 268 L 246 268" />
+  <line class="edge-link" x1="310" y1="210" x2="310" y2="240" />
+
+  <!-- Zone 3: Your application -->
+  <rect class="zone-app" x="506" y="16" width="192" height="294" rx="10" />
+  <text class="zone-title zone-title-app" x="520" y="36">Your application</text>
+
+  <g transform="translate(518, 60)">
+    <rect class="node" width="168" height="68" rx="8" />
+    <text class="node-title" x="84" y="24">Bot / API server</text>
+    <text class="node-sub-sans" x="84" y="41">@distilled.cloud/line</text>
+    <text class="node-sub-sans" x="84" y="55">or @line/bot-sdk</text>
+  </g>
+
+  <g transform="translate(518, 212)">
+    <rect class="node" width="168" height="68" rx="8" />
+    <text class="node-title" x="84" y="24">LIFF app</text>
+    <text class="node-sub" x="84" y="42">@line-sandbox/liff</text>
+    <text class="node-sub-sans" x="84" y="56">drop-in @line/liff</text>
+  </g>
+
+  <!-- Production box -->
+  <g transform="translate(506, 356)">
+    <rect class="node-prod" width="192" height="62" rx="8" />
+    <text class="node-title" x="96" y="24">Real LINE (production)</text>
+    <text class="node-sub" x="96" y="42">api.line.me · @line/liff</text>
+  </g>
+
+  <!-- Edges: Dev -> Control API -->
+  <line class="edge" x1="154" y1="80" x2="219" y2="80" marker-end="url(#arrow)" />
+  <path class="edge" d="M 154 181 L 178 181 L 178 92 L 219 92" marker-end="url(#arrow)" />
+
+  <!-- Edges: Emulated APIs <-> Bot server -->
+  <path class="edge" d="M 398 158 L 450 158 L 450 82 L 515 82" marker-end="url(#arrow)" />
+  <rect class="edge-label-bg" x="415" y="64" width="84" height="14" rx="3" />
+  <text class="edge-label-sans" x="457" y="74">signed webhook</text>
+
+  <path class="edge" d="M 518 110 L 466 110 L 466 172 L 401 172" marker-end="url(#arrow)" />
+  <rect class="edge-label-bg" x="421" y="116" width="74" height="14" rx="3" />
+  <text class="edge-label-sans" x="458" y="126">LINE API calls</text>
+
+  <!-- LIFF -> Sandbox (sandboxUrl set) -->
+  <path class="edge" d="M 518 246 L 456 246 L 456 194 L 401 194" marker-end="url(#arrow)" />
+  <rect class="edge-label-bg" x="419" y="226" width="76" height="14" rx="3" />
+  <text class="edge-label" x="457" y="236">sandboxUrl</text>
+
+  <!-- LIFF -> Bot (accessToken) -->
+  <line class="edge" x1="602" y1="212" x2="602" y2="131" marker-end="url(#arrow)" />
+  <rect class="edge-label-bg-app" x="562" y="161" width="80" height="18" rx="4" />
+  <text class="edge-label" x="602" y="173">accessToken</text>
+
+  <!-- Production dashed bypasses -->
+  <line class="edge-dashed" x1="580" y1="280" x2="580" y2="353" marker-end="url(#arrow-muted)" />
+  <rect class="edge-label-bg" x="526" y="320" width="108" height="15" rx="3" />
+  <text class="edge-label-sans" x="580" y="331">sandboxUrl unset</text>
+
+  <path class="edge-dashed" d="M 686 94 L 720 94 L 720 387 L 701 387" marker-end="url(#arrow-muted)" />
+  <rect class="edge-label-bg" x="704" y="232" width="32" height="15" rx="3" />
+  <text class="edge-label-sans" x="720" y="243">prod</text>
+</svg>

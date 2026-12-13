@@ -19,37 +19,7 @@ only. Report problems in this repository's GitHub issue tracker.
 In development and CI, `line-sandbox` sits in place of LINE for both your bot
 server and your LIFF app (`@line-sandbox/liff`):
 
-```mermaid
-flowchart LR
-  subgraph dev["Dev, CI, and QA"]
-    sim["Simulator UI (GET /)"]
-    script["Tests and scripts (/_sandbox/*)"]
-  end
-
-  subgraph sb["line-sandbox (:4568)"]
-    ctrl["Control API and UI"]
-    apis["Emulated LINE APIs (Messaging, Login, LIFF)"]
-    db[("SQLite (WAL or :memory:)")]
-    ctrl --- db
-    apis --- db
-  end
-
-  subgraph app["Your application"]
-    bot["Bot / API server"]
-    liff["LIFF app (@line-sandbox/liff)"]
-  end
-
-  prod["Real LINE (production)"]
-
-  sim --> ctrl
-  script --> ctrl
-  apis -->|"signed webhook"| bot
-  bot -->|"LINE API calls"| apis
-  liff -->|"sandboxUrl set"| apis
-  liff -->|"accessToken"| bot
-  bot -.->|"prod"| prod
-  liff -.->|"sandboxUrl unset"| prod
-```
+![Architecture diagram showing line-sandbox serving the simulator UI, test scripts, bot server, and LIFF app locally, with production bypassing to real LINE](docs/architecture.svg)
 
 ## Run the sandbox
 
