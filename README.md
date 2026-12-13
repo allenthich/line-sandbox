@@ -20,29 +20,35 @@ In development and CI, `line-sandbox` sits in place of LINE for both your bot
 server and your LIFF app (`@line-sandbox/liff`):
 
 ```mermaid
-sequenceDiagram
-  autonumber
-  participant Dev as Simulator / Test
-  participant Sandbox as line-sandbox
-  participant Bot as Your bot server
-  participant LIFF as LIFF app
-
-  rect rgba(59, 130, 246, 0.08)
-    note over Dev,Bot: Messaging API loop
-    Dev->>Sandbox: POST /_sandbox/channels & /_sandbox/users
-    Dev->>Sandbox: POST /_sandbox/events (text, image, postback)
-    Sandbox->>Bot: POST webhookUrl (X-Line-Signature, replyToken)
-    Bot->>Sandbox: POST /v2/bot/message/reply (Bearer channelAccessToken)
-    Sandbox-->>Dev: Render reply in simulator / GET /_sandbox/messages
+flowchart LR
+  subgraph dev["Dev, CI, and QA"]
+    sim["Simulator UI (GET /)"]
+    script["Tests and scripts (/_sandbox/*)"]
   end
 
-  rect rgba(16, 185, 129, 0.08)
-    note over Dev,LIFF: LIFF and LINE Login loop
-    Dev->>LIFF: Open LIFF URL (?sandbox_token=...)
-    LIFF->>Sandbox: GET /oauth2/v2.1/verify & /v2/profile
-    LIFF->>Bot: Send user accessToken to your API
-    Bot->>Sandbox: GET /oauth2/v2.1/verify & /v2/profile
+  subgraph sb["line-sandbox (:4568)"]
+    ctrl["Control API and UI"]
+    apis["Emulated LINE APIs (Messaging, Login, LIFF)"]
+    db[("SQLite (WAL or :memory:)")]
+    ctrl --- db
+    apis --- db
   end
+
+  subgraph app["Your application"]
+    bot["Bot / API server"]
+    liff["LIFF app (@line-sandbox/liff)"]
+  end
+
+  prod["Real LINE (production)"]
+
+  sim --> ctrl
+  script --> ctrl
+  apis -->|"signed webhook"| bot
+  bot -->|"LINE API calls"| apis
+  liff -->|"sandboxUrl set"| apis
+  liff -->|"accessToken"| bot
+  bot -.->|"prod"| prod
+  liff -.->|"sandboxUrl unset"| prod
 ```
 
 ## Run the sandbox
