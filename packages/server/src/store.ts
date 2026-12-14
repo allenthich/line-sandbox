@@ -1005,10 +1005,11 @@ const make = (db: DatabaseSync) => {
   const createLiffApp = Effect.fn("SandboxStore.createLiffApp")(function* (
     channel: Channel,
     body: Readonly<Record<string, unknown>>,
+    liffId = Ids.newLiffId(channel.loginChannelId),
   ) {
     const now = yield* Clock.currentTimeMillis;
-    const liffId = Ids.newLiffId(channel.loginChannelId);
-    yield* run(
+    yield* insert(
+      "LIFF app",
       "INSERT INTO liff_apps (liff_id, channel_id, body, created_at) VALUES (?, ?, ?, ?)",
       liffId,
       channel.channelId,

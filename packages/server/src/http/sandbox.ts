@@ -26,6 +26,7 @@ const CreateChannelBody = Schema.Struct({
   webhookActive: Schema.optional(Schema.Boolean),
   pictureUrl: Nullable(Schema.String),
   liffEndpointUrl: Schema.optional(Schema.String),
+  liffId: Schema.optional(Schema.String),
   channelId: Schema.optional(Schema.String),
   channelSecret: Schema.optional(Schema.String),
   channelAccessToken: Schema.optional(Schema.String),
@@ -88,6 +89,23 @@ const requireHttpUrls = (urls: Readonly<Record<string, string | null | undefined
     : Effect.fail(new BadRequestError({ message: `${invalid[0]} must be an http(s) URL` }));
 };
 
+/**
+ * LINE does not define the LIFF ID format, so a seeded ID only has to work as the path segment
+ * of `https://liff.line.me/<liffId>` without percent-encoding.
+ */
+const requireLiffId = (liffId: string | undefined, liffEndpointUrl: string | undefined) =>
+  liffId === undefined
+    ? Effect.void
+    : liffEndpointUrl === undefined
+      ? Effect.fail(new BadRequestError({ message: "liffId requires liffEndpointUrl" }))
+      : /^[\w.~-]+$/.test(liffId) && !/^\.{1,2}$/.test(liffId)
+        ? Effect.void
+        : Effect.fail(
+            new BadRequestError({
+              message: "liffId must be letters, digits, and - . _ ~ only, and not . or ..",
+            }),
+          );
+
 const SIMULATOR_CSP =
   "default-src 'self'; img-src * data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'";
 
@@ -116,16 +134,23 @@ const routes = [
     "/_sandbox/channels",
     Effect.gen(function* () {
       const store = yield* SandboxStore;
-      const { liffEndpointUrl, ...input } = yield* body(CreateChannelBody);
+      const { liffEndpointUrl, liffId, ...input } = yield* body(CreateChannelBody);
       yield* requireHttpUrls({ webhookUrl: input.webhookUrl, liffEndpointUrl });
+      yield* requireLiffId(liffId, liffEndpointUrl);
       const channel = yield* store.createChannel(input);
       const liffApp =
         liffEndpointUrl === undefined
           ? undefined
-          : yield* store.createLiffApp(channel, {
-              view: { type: "full", url: liffEndpointUrl },
-              description: channel.name,
-            });
+          : yield* (
+              store
+                .createLiffApp(
+                  channel,
+                  { view: { type: "full", url: liffEndpointUrl }, description: channel.name },
+                  liffId,
+                )
+                // A taken LIFF ID must not leave the channel behind.
+                .pipe(Effect.onError(() => Effect.ignore(store.deleteChannel(channel.channelId))))
+            );
       return json({ ...(yield* channelView(channel)), liffId: liffApp?.liffId ?? null }, 201);
     }),
   ),

@@ -141,6 +141,11 @@ The event types are `follow`, `unfollow`, `text`, `image` (`imageBase64` and an
 optional `contentType`), and `postback` (`data` and optional `params`). For the
 full route table, see [`packages/server/src/http/`](packages/server/src/http).
 
+To keep a LIFF ID that your application already stores, pass `liffId` together
+with `liffEndpointUrl` when you create the channel. The sandbox registers the
+LIFF app under that exact ID. A `liffId` that already exists returns a 409 and
+creates no channel.
+
 ## Configure the server
 
 The defaults suit local use. The server reads these environment variables:
