@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PNG, record, seed, type Seeded } from "./support.ts";
+import { PNG, record, seed, text, type Seeded } from "./support.ts";
 
 // @line/bot-sdk v7 hardcodes its hosts in dist/endpoints.js and reads them on every call,
 // so apps point it at a mock by overwriting those exports from API_BASE_URL-style settings.
@@ -89,6 +89,57 @@ describe("@line/bot-sdk v7 against the sandbox", () => {
     expect(await client.getRichMenuIdOfUser(s.user.userId)).toBe(richMenuId);
     expect((await client.getRichMenuList()).map((menu) => menu.richMenuId)).toContain(richMenuId);
     await client.deleteRichMenu(richMenuId);
+  });
+
+  it("links and unlinks rich menus for multiple users", async () => {
+    const bob = text(
+      record(
+        (
+          await s.api.post("/_sandbox/users", {
+            channelId: s.channel.channelId,
+            displayName: "Bob",
+          })
+        ).json,
+      )["userId"],
+    );
+    const menu = (name: string) =>
+      client.createRichMenu({
+        size: { width: 2500, height: 843 },
+        selected: false,
+        name,
+        chatBarText: "Open",
+        areas: [],
+      });
+    const main = await menu("Main");
+    const vip = await menu("VIP");
+    await client.setRichMenuImage(main, Buffer.from(PNG), "image/png");
+    await client.setRichMenuImage(vip, Buffer.from(PNG), "image/png");
+    await client.setDefaultRichMenu(main);
+    const active = async (userId: string) =>
+      record(
+        (
+          await s.api.get(
+            `/_sandbox/richmenus/active?channelId=${s.channel.channelId}&userId=${userId}`,
+          )
+        ).json,
+      );
+
+    await client.linkRichMenuToMultipleUsers(vip, [s.user.userId, bob]);
+    for (const userId of [s.user.userId, bob]) {
+      expect(await client.getRichMenuIdOfUser(userId)).toBe(vip);
+      expect(await active(userId)).toMatchObject({ richMenu: { richMenuId: vip }, source: "user" });
+    }
+
+    await client.unlinkRichMenusFromMultipleUsers([s.user.userId, bob]);
+    for (const userId of [s.user.userId, bob]) {
+      await expect(client.getRichMenuIdOfUser(userId)).rejects.toThrow();
+      expect(await active(userId)).toMatchObject({
+        richMenu: { richMenuId: main },
+        source: "default",
+      });
+    }
+    await client.deleteRichMenu(main);
+    await client.deleteRichMenu(vip);
   });
 
   it("sets and tests the webhook endpoint", async () => {

@@ -898,6 +898,34 @@ const make = (db: DatabaseSync) => {
     );
   });
 
+  // Like LINE, IDs that are not users of this channel are skipped, not rejected.
+  const linkUsersRichMenu = Effect.fn("SandboxStore.linkUsersRichMenu")(function* (
+    channelId: string,
+    userIds: ReadonlyArray<string>,
+    richMenuId: string,
+  ) {
+    yield* requireImage(channelId, richMenuId);
+    yield* run(
+      `INSERT OR REPLACE INTO user_richmenus (channel_id, user_id, rich_menu_id)
+       SELECT channel_id, user_id, ?1 FROM users
+       WHERE channel_id = ?2 AND user_id IN (SELECT value FROM json_each(?3))`,
+      richMenuId,
+      channelId,
+      JSON.stringify(userIds),
+    );
+  });
+
+  const unlinkUsersRichMenu = Effect.fn("SandboxStore.unlinkUsersRichMenu")(function* (
+    channelId: string,
+    userIds: ReadonlyArray<string>,
+  ) {
+    yield* run(
+      "DELETE FROM user_richmenus WHERE channel_id = ? AND user_id IN (SELECT value FROM json_each(?))",
+      channelId,
+      JSON.stringify(userIds),
+    );
+  });
+
   const getUserRichMenuId = Effect.fn("SandboxStore.getUserRichMenuId")(function* (
     channelId: string,
     userId: string,
@@ -1100,8 +1128,10 @@ const make = (db: DatabaseSync) => {
     getDefaultRichMenuId,
     clearDefaultRichMenu,
     linkUserRichMenu,
+    linkUsersRichMenu,
     getUserRichMenuId,
     unlinkUserRichMenu,
+    unlinkUsersRichMenu,
     createAudienceGroup,
     getAudienceGroup,
     addAudiences,

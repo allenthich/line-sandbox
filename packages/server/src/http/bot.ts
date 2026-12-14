@@ -45,6 +45,15 @@ const RichMenuBody = Schema.Struct({
   areas: Schema.Array(Schema.Struct({ bounds: Bounds, action: JsonObject })),
 });
 
+const RichMenuId = Schema.String.check(
+  Schema.isPattern(/^richmenu-[0-9a-f]{32}$/, { message: "invalid richMenuId" }),
+);
+const BulkLinkBody = Schema.Struct({
+  richMenuId: RichMenuId,
+  userIds: Schema.Array(Schema.String),
+});
+const BulkUnlinkBody = Schema.Struct({ userIds: Schema.Array(Schema.String) });
+
 const Audiences = Schema.Array(Schema.Struct({ id: Schema.String }));
 const CreateAudienceBody = Schema.Struct({
   description: Schema.String,
@@ -67,6 +76,20 @@ const retryKey = Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =
 
 const sent = (result: { readonly requestId: string }, body: unknown) =>
   HttpServerResponse.setHeader(json(body), "x-line-request-id", result.requestId);
+
+const validateUserIds = Effect.fn("Bot.validateUserIds")(function* (
+  userIds: ReadonlyArray<string>,
+) {
+  if (userIds.length < 1 || userIds.length > 500) {
+    return yield* new BadRequestError({ message: "Size must be between 1 and 500" });
+  }
+  const invalid = userIds.findIndex((userId) => !/^U[0-9a-f]{32}$/.test(userId));
+  if (invalid !== -1) {
+    return yield* new BadRequestError({
+      message: `The property, 'userIds[${invalid}]', in the request body is invalid (line: -, column: -)`,
+    });
+  }
+});
 
 const richMenuJson = (menu: RichMenu) => ({ richMenuId: menu.richMenuId, ...menu.body });
 
@@ -369,6 +392,36 @@ const richMenuRoutes = [
       const user = yield* requireChannelUser(channel, yield* param("userId"));
       yield* store.linkUserRichMenu(channel.channelId, user.userId, yield* param("richMenuId"));
       return json({});
+    }),
+  ),
+  route(
+    "POST",
+    "/v2/bot/richmenu/bulk/link",
+    Effect.gen(function* () {
+      const channel = yield* authenticatedChannel;
+      const store = yield* SandboxStore;
+      const request = yield* body(BulkLinkBody);
+      yield* validateUserIds(request.userIds);
+      yield* store
+        .linkUsersRichMenu(channel.channelId, request.userIds, request.richMenuId)
+        .pipe(
+          Effect.catchTag("NotFoundError", () =>
+            Effect.fail(new NotFoundError({ message: "richmenu not found" })),
+          ),
+        );
+      return json({}, 202);
+    }),
+  ),
+  route(
+    "POST",
+    "/v2/bot/richmenu/bulk/unlink",
+    Effect.gen(function* () {
+      const channel = yield* authenticatedChannel;
+      const store = yield* SandboxStore;
+      const request = yield* body(BulkUnlinkBody);
+      yield* validateUserIds(request.userIds);
+      yield* store.unlinkUsersRichMenu(channel.channelId, request.userIds);
+      return json({}, 202);
     }),
   ),
   route(

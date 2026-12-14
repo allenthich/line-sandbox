@@ -126,6 +126,80 @@ describe("rich menus", () => {
     expect((await s.api.get("/v2/bot/user/all/richmenu", token)).status).toBe(404);
   });
 
+  it("links and unlinks menus for multiple users, rejecting the whole request on any error", async () => {
+    const s = await setup();
+    const token = s.channel.channelAccessToken;
+    const main = await createMenu(s, "Main");
+    const bare = await createMenu(s, "No image");
+    await uploadImage(s, main);
+    const other = record((await s.api.post("/_sandbox/channels", {})).json);
+    const outsider = text(
+      record((await s.api.post("/_sandbox/users", { channelId: other["channelId"] })).json)[
+        "userId"
+      ],
+    );
+    const unknown = `U${"0".repeat(32)}`;
+    const linked = async (userId: string) =>
+      (await s.api.get(`/v2/bot/user/${userId}/richmenu`, token)).status;
+    const link = (body: unknown) => s.api.post("/v2/bot/richmenu/bulk/link", body, token);
+    const unlink = (body: unknown) => s.api.post("/v2/bot/richmenu/bulk/unlink", body, token);
+    const tooMany = Array.from({ length: 501 }, () => s.user.userId);
+    const sizeError = { status: 400, json: { message: "Size must be between 1 and 500" } };
+
+    expect(await link({ richMenuId: main, userIds: [] })).toMatchObject(sizeError);
+    expect(await link({ richMenuId: main, userIds: tooMany })).toMatchObject(sizeError);
+    expect(await link({ richMenuId: main, userIds: [s.user.userId, "alice"] })).toMatchObject({
+      status: 400,
+      json: {
+        message: "The property, 'userIds[1]', in the request body is invalid (line: -, column: -)",
+      },
+    });
+    expect(await link({ richMenuId: "main", userIds: [s.user.userId] })).toMatchObject({
+      status: 400,
+      json: { message: "The request body has 1 error(s)" },
+    });
+    expect(await link({ userIds: [s.user.userId] })).toMatchObject({ status: 400 });
+    expect(
+      await link({ richMenuId: `richmenu-${"0".repeat(32)}`, userIds: [s.user.userId] }),
+    ).toMatchObject({ status: 404, json: { message: "richmenu not found" } });
+    expect(await link({ richMenuId: bare, userIds: [s.user.userId] })).toMatchObject({
+      status: 400,
+      json: { message: "must upload richmenu image before applying it to user" },
+    });
+    expect(await linked(s.user.userId)).toBe(404);
+
+    // LINE accepts IDs it cannot link (not a friend, another channel's user) and skips them.
+    expect(
+      await link({ richMenuId: main, userIds: [s.user.userId, outsider, unknown] }),
+    ).toMatchObject({ status: 202, json: {} });
+    expect((await s.api.get(`/v2/bot/user/${s.user.userId}/richmenu`, token)).json).toEqual({
+      richMenuId: main,
+    });
+    expect(
+      (
+        await s.api.get(
+          `/_sandbox/richmenus/active?channelId=${s.channel.channelId}&userId=${outsider}`,
+        )
+      ).json,
+    ).toMatchObject({ richMenu: null });
+
+    expect(await unlink({ userIds: [] })).toMatchObject(sizeError);
+    expect(await unlink({ userIds: tooMany })).toMatchObject(sizeError);
+    expect(await unlink({ userIds: [s.user.userId, "alice"] })).toMatchObject({
+      status: 400,
+      json: {
+        message: "The property, 'userIds[1]', in the request body is invalid (line: -, column: -)",
+      },
+    });
+    expect(await unlink({})).toMatchObject({ status: 400 });
+    expect(await linked(s.user.userId)).toBe(200);
+    expect(await unlink({ userIds: [s.user.userId, outsider, unknown] })).toMatchObject({
+      status: 202,
+      json: {},
+    });
+    expect(await linked(s.user.userId)).toBe(404);
+  });
+
   it("unlinks default and user references when a menu is deleted", async () => {
     const s = await setup();
     const token = s.channel.channelAccessToken;
