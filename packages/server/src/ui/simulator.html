@@ -20,6 +20,10 @@
         font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
         color: var(--text);
       }
+      /* Classes that set `display` would otherwise override the `hidden` attribute. */
+      [hidden] {
+        display: none !important;
+      }
       * {
         box-sizing: border-box;
       }
