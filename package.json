@@ -1,6 +1,6 @@
 {
   "name": "line-sandbox",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "A local LINE platform emulator (Messaging API, LINE Login, LIFF) with a simulator UI, plus a @line/liff adapter that targets it.",
   "license": "MIT",
