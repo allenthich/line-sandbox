@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { ConflictError } from "../src/errors.ts";
 import { openDatabase, SandboxStore } from "../src/store.ts";
 
 const memory = SandboxStore.layerAt(":memory:");
@@ -23,6 +24,26 @@ describe("SandboxStore", () => {
       yield* TestClock.adjust("1 minute");
       const expired = yield* Effect.exit(store.consumeReplyToken(channel.channelId, stale));
       assert.isTrue(Exit.isFailure(expired));
+    }).pipe(Effect.provide(memory)),
+  );
+
+  it.effect("creates a LIFF app under a given ID and rejects a duplicate", () =>
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      const channel = yield* store.createChannel({ loginChannelId: "2000000000" });
+      const other = yield* store.createChannel({});
+      const view = { view: { type: "full", url: "https://example.com/liff" } };
+
+      const app = yield* store.createLiffApp(channel, view, "1111111111-Fixed01");
+      assert.strictEqual(app.liffId, "1111111111-Fixed01");
+      assert.strictEqual(
+        (yield* store.getLiffApp(channel.channelId, "1111111111-Fixed01")).channelId,
+        channel.channelId,
+      );
+
+      const duplicate = yield* Effect.flip(store.createLiffApp(other, view, "1111111111-Fixed01"));
+      assert.instanceOf(duplicate, ConflictError);
+      assert.strictEqual(duplicate.message, "LIFF app already exists");
     }).pipe(Effect.provide(memory)),
   );
 

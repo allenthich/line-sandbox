@@ -89,6 +89,88 @@ describe("sandbox control API", () => {
     });
   });
 
+  it("seeds a LIFF app under a fixed ID that the LIFF API and channel JSON resolve", async () => {
+    const { api } = await start();
+    const created = await api.post("/_sandbox/channels", {
+      loginChannelId: "2000000000",
+      loginChannelAccessToken: "login-token",
+      liffEndpointUrl: "http://localhost:5173/liff",
+      liffId: "1111111111-Fixed01",
+    });
+    expect(created.status).toBe(201);
+    const channel = record(created.json);
+    expect(channel["liffId"]).toBe("1111111111-Fixed01");
+    expect(list(channel["liffApps"])).toEqual([
+      {
+        liffId: "1111111111-Fixed01",
+        view: { type: "full", url: "http://localhost:5173/liff" },
+        description: channel["name"],
+        liffUrl: "https://liff.line.me/1111111111-Fixed01",
+      },
+    ]);
+    expect(
+      list(record((await api.get("/_sandbox/channels")).json)["channels"])[0]?.["liffApps"],
+    ).toEqual(channel["liffApps"]);
+
+    const updated = await api.put(
+      "/liff/v1/apps/1111111111-Fixed01",
+      { view: { url: "http://localhost:5173/v2" } },
+      "login-token",
+    );
+    expect(updated.status).toBe(200);
+    expect(list(record((await api.get("/liff/v1/apps", "login-token")).json)["apps"])).toEqual([
+      {
+        liffId: "1111111111-Fixed01",
+        view: { type: "full", url: "http://localhost:5173/v2" },
+        description: channel["name"],
+      },
+    ]);
+
+    // The emulated LINE route still generates IDs; only the control API takes one.
+    const generated = record(
+      (
+        await api.post(
+          "/liff/v1/apps",
+          { view: { type: "full", url: "http://localhost:5173/other" } },
+          "login-token",
+        )
+      ).json,
+    );
+    expect(generated["liffId"]).toMatch(/^2000000000-[a-z0-9]{8}$/);
+    expect((await api.delete("/liff/v1/apps/1111111111-Fixed01", "login-token")).status).toBe(200);
+  });
+
+  it("rejects an unusable or duplicate fixed LIFF ID without creating the channel", async () => {
+    const { api } = await start();
+    const liffEndpointUrl = "http://localhost:5173/liff";
+
+    const orphan = await api.post("/_sandbox/channels", { liffId: "1111111111-Fixed01" });
+    expect(orphan.status).toBe(400);
+    expect(orphan.json).toEqual({ message: "liffId requires liffEndpointUrl" });
+
+    for (const liffId of ["", " ", "a b", "a/b", "a?b", "a#b", "a%2Fb", ".", ".."]) {
+      const invalid = await api.post("/_sandbox/channels", { liffEndpointUrl, liffId });
+      expect(invalid.status).toBe(400);
+      expect(record(invalid.json)["message"]).toMatch(/^liffId must /);
+    }
+
+    const first = await api.post("/_sandbox/channels", { liffEndpointUrl, liffId: "id-1" });
+    expect(first.status).toBe(201);
+    const duplicate = await api.post("/_sandbox/channels", {
+      channelId: "1234567890",
+      liffEndpointUrl,
+      liffId: "id-1",
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.json).toEqual({ message: "LIFF app already exists" });
+    expect((await api.get("/_sandbox/channels/1234567890")).status).toBe(404);
+    expect(
+      list(record((await api.get("/_sandbox/channels")).json)["channels"]).map(
+        (c) => c["channelId"],
+      ),
+    ).toEqual([record(first.json)["channelId"]]);
+  });
+
   it("accepts only http(s) webhook and LIFF endpoint URLs", async () => {
     const { api } = await start();
     for (const body of [
