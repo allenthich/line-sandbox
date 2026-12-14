@@ -9,11 +9,6 @@ no tunnel, and no real users.
 The project is pre-release (version `0.0.0`) and is for development and testing
 only. Report problems in this repository's GitHub issue tracker.
 
-| Package                                       | Contents                                                                     |
-| --------------------------------------------- | ---------------------------------------------------------------------------- |
-| [`@line-sandbox/server`](packages/server)     | Effect v4 HTTP server, SQLite storage, simulator UI, Docker image.           |
-| [`@line-sandbox/liff`](packages/liff-adapter) | Drop-in `@line/liff` adapter: real SDK in production, the sandbox elsewhere. |
-
 ## How it works
 
 In development and CI, `line-sandbox` sits in place of LINE for both your bot
@@ -21,64 +16,56 @@ server and your LIFF app (`@line-sandbox/liff`):
 
 ![Architecture diagram showing line-sandbox serving the simulator UI, test scripts, bot server, and LIFF app locally, with production bypassing to real LINE](docs/architecture.svg)
 
-## Run the sandbox
+## Quick start
 
-Start the sandbox with Docker Compose. It serves `http://localhost:4568` and
-keeps its data in the `line_sandbox_data` volume:
+These steps use the defaults and take you from an empty sandbox to a bot reply.
 
-```shell
-docker compose up --build
-```
+1. Start the sandbox. It serves `http://localhost:4568` and keeps its data in
+   the `line_sandbox_data` volume:
 
-To run it without Docker, use Node.js 24. This keeps the database in memory:
+   ```shell
+   docker compose up --build
+   ```
 
-```shell
-npm ci && npm start
-```
+   To run it without Docker, use Node.js 24 and run `npm ci && npm start`. This
+   keeps the database in memory.
 
-Open `http://localhost:4568/` for the simulator. In the simulator, you can do
-the following:
+1. Open `http://localhost:4568/`, select **+ New Channel**, and enter your bot's
+   webhook URL. With Docker, the sandbox reaches a bot on your machine at
+   `http://host.docker.internal:<port>/webhook`.
 
-- Create a channel and a virtual user.
-- Send follow and unfollow events, text, images, and postbacks.
-- Watch your bot's replies, and click Flex and template buttons.
+   A sandbox channel combines a Messaging API channel and a LINE Login channel,
+   so one channel serves both your bot and your LIFF app.
+
+1. Copy the channel's secret and access token from the simulator into your bot's
+   configuration, and point the bot at the sandbox. See
+   [Connect a bot](#connect-a-bot).
+
+1. Select **+ New User**, and then send a message as that user. The bot's reply
+   appears in the chat.
+
+![The simulator showing a channel's credentials and webhook URL beside a chat in which the bot replies to the user's messages](docs/simulator.png)
+
+In the simulator, you can also do the following:
+
+- Send follow and unfollow events, images, and postbacks.
+- Click Flex and template buttons in your bot's replies.
 - Tap the active rich menu.
 - Read every webhook delivery.
 
-The server reads these environment variables:
-
-| Variable               | Default                                                | Meaning                                                                                                             |
-| ---------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `PORT`                 | `4568`                                                 | Listen port.                                                                                                        |
-| `HOST`                 | `127.0.0.1` (`0.0.0.0` in Docker)                      | Listen address.                                                                                                     |
-| `DB_PATH`              | `:memory:` (`/data/sandbox.db` in Docker)              | SQLite file (WAL mode); `:memory:` keeps nothing.                                                                   |
-| `WEBHOOK_TIMEOUT_MS`   | `10000`                                                | Per-delivery webhook timeout.                                                                                       |
-| `PUBLIC_URL`           | None (`http://localhost:4568` in Docker Compose)       | The sandbox's own origin, also allowed for CORS.                                                                    |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:*,http://127.0.0.1:*,http://[::1]:*` | Comma-separated origins (`:*` = any port, `*` = any) that may call the browser-facing routes; replaces the default. |
-
-### Network exposure
-
-The sandbox has no authentication of its own. Anyone who can reach it can read
-every token and post as any virtual user, and webhook tests make it fetch any
-URL. It listens on loopback by default, and `docker-compose.yml` publishes the
-port on `127.0.0.1` only. Expose it beyond your machine, such as on a QA host,
-only on a trusted network, and add that host's origin to
-`CORS_ALLOWED_ORIGINS`.
-
-From inside the container, the sandbox reaches a bot on your machine at
-`http://host.docker.internal:<port>/webhook`.
-
 ## Connect a bot
 
-One sandbox origin serves both LINE API hosts (`api.line.me` and
-`api-data.line.me`).
+Point your bot's LINE SDK at the sandbox in place of LINE. One sandbox origin
+serves both LINE API hosts (`api.line.me` and `api-data.line.me`). Follow the
+instructions for the SDK that your bot uses:
 
 - **`@distilled.cloud/line`**: Set `LINE_API_BASE_URL` and
   `LINE_API_DATA_BASE_URL` to `http://localhost:4568`, and set
   `LINE_CHANNEL_ACCESS_TOKEN` to the channel's `channelAccessToken`.
 - **`@line/bot-sdk` v7**: The SDK hardcodes its hosts in `dist/endpoints.js` and
-  reads them on every call. Overwrite them once at startup, for example from
-  `API_BASE_URL` and `DATA_API_BASE_URL`:
+  reads them on every call. In your bot's own startup code, overwrite them once,
+  for example from `API_BASE_URL` and `DATA_API_BASE_URL`. You don't edit any
+  file in `node_modules`:
 
   ```js
   const endpoints = require("@line/bot-sdk/dist/endpoints.js");
@@ -86,8 +73,44 @@ One sandbox origin serves both LINE API hosts (`api.line.me` and
   endpoints.DATA_API_PREFIX = `${process.env.DATA_API_BASE_URL}/v2/bot`;
   ```
 
+The override works for v7 only. Later major versions, checked on 10.8.0, block
+that import. Their clients take the base URL as a constructor option, which the
+sandbox's tests don't cover yet.
+
 Webhooks carry a real `X-Line-Signature` (a base64 HMAC-SHA256 of the body with
 the channel secret), so your signature check runs unchanged.
+
+## Run a LIFF app against the sandbox
+
+`@line-sandbox/liff` is a drop-in replacement for the default `@line/liff`
+export. When you set `sandboxUrl`, LIFF calls go to the sandbox as a virtual
+user. When you leave it unset, every call goes to the real `@line/liff` SDK and
+no sandbox code loads.
+
+```ts
+import { configureLiff } from "@line-sandbox/liff";
+
+configureLiff({ sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL });
+```
+
+For setup, sandbox-mode behavior, and options, see the
+[`@line-sandbox/liff` README](packages/liff-adapter/README.md).
+
+## Switch to real LINE
+
+Your app uses the sandbox only while it points at the sandbox. To switch to real
+LINE, remove the sandbox settings and use your LINE channels in their place. On
+LINE, the Messaging API channel and the LINE Login channel are two separate
+channels:
+
+- **Bot**: Unset the base URL variables, or skip the `@line/bot-sdk` v7
+  override, and use your Messaging API channel's secret and access token.
+- **LIFF app**: Leave `sandboxUrl` unset, and use your LINE Login channel's LIFF
+  ID.
+- **Webhook**: Set your bot's webhook URL in the LINE Developers Console.
+
+Channels, users, rich menus, and LIFF apps that you create in the sandbox exist
+only in the sandbox.
 
 ## Seed data from scripts and tests
 
@@ -117,6 +140,35 @@ curl -s -X POST localhost:4568/_sandbox/reset -H 'content-type: application/json
 The event types are `follow`, `unfollow`, `text`, `image` (`imageBase64` and an
 optional `contentType`), and `postback` (`data` and optional `params`). For the
 full route table, see [`packages/server/src/http/`](packages/server/src/http).
+
+## Configure the server
+
+The defaults suit local use. The server reads these environment variables:
+
+| Variable               | Default                                                | Meaning                                                                                                             |
+| ---------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                 | `4568`                                                 | Listen port.                                                                                                        |
+| `HOST`                 | `127.0.0.1` (`0.0.0.0` in Docker)                      | Listen address.                                                                                                     |
+| `DB_PATH`              | `:memory:` (`/data/sandbox.db` in Docker)              | SQLite file (WAL mode); `:memory:` keeps nothing.                                                                   |
+| `WEBHOOK_TIMEOUT_MS`   | `10000`                                                | Per-delivery webhook timeout.                                                                                       |
+| `PUBLIC_URL`           | None (`http://localhost:4568` in Docker Compose)       | The sandbox's own origin, also allowed for CORS.                                                                    |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:*,http://127.0.0.1:*,http://[::1]:*` | Comma-separated origins (`:*` = any port, `*` = any) that may call the browser-facing routes; replaces the default. |
+
+### Network exposure
+
+The sandbox has no authentication of its own. Anyone who can reach it can read
+every token and post as any virtual user, and webhook tests make it fetch any
+URL. It listens on loopback by default, and `docker-compose.yml` publishes the
+port on `127.0.0.1` only. Expose it beyond your machine, such as on a QA host,
+only on a trusted network, and add that host's origin to
+`CORS_ALLOWED_ORIGINS`.
+
+On a shared host, restrict access at the network layer:
+
+- If only your bot server calls the sandbox, keep the sandbox on the private
+  network and reach the simulator through a tunnel or port forward.
+- If browsers must reach it, as a LIFF app does, allow only your team's
+  addresses in front of the sandbox.
 
 ## Emulated LINE APIs
 
@@ -151,21 +203,12 @@ The sandbox follows LINE on purpose in these cases, so bugs surface locally:
 The sandbox doesn't emulate narrowcast, insights, groups and rooms, signed ID
 tokens, or the Channel Access Token API.
 
-## Run a LIFF app against the sandbox
+## Packages
 
-`@line-sandbox/liff` is a drop-in replacement for the default `@line/liff`
-export. When you set `sandboxUrl`, LIFF calls go to the sandbox as a virtual
-user. When you leave it unset, every call goes to the real `@line/liff` SDK and
-no sandbox code loads.
-
-```ts
-import { configureLiff } from "@line-sandbox/liff";
-
-configureLiff({ sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL });
-```
-
-For setup, sandbox-mode behavior, and options, see the
-[`@line-sandbox/liff` README](packages/liff-adapter/README.md).
+| Package                                       | Contents                                                                     |
+| --------------------------------------------- | ---------------------------------------------------------------------------- |
+| [`@line-sandbox/server`](packages/server)     | Effect v4 HTTP server, SQLite storage, simulator UI, Docker image.           |
+| [`@line-sandbox/liff`](packages/liff-adapter) | Drop-in `@line/liff` adapter: real SDK in production, the sandbox elsewhere. |
 
 ## Develop line-sandbox
 
