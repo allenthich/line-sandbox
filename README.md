@@ -6,8 +6,9 @@ adapter that runs your LIFF app against the emulator. Point a bot or a LIFF app
 at it in development, CI, QA, or an AI agent's loop: you need no LINE account,
 no tunnel, and no real users.
 
-The project is pre-1.0 and is for development and testing only. Report problems
-in this repository's GitHub issue tracker.
+The project is pre-1.0 and is for development and testing only. It's an
+unofficial tool that isn't affiliated with LY Corporation. Report problems in
+this repository's GitHub issue tracker.
 
 ## How it works
 
@@ -244,5 +245,6 @@ Don't edit versions by hand. release-please updates
 
 line-sandbox is available under the [MIT License](LICENSE).
 
-line-sandbox is an independent project. It isn't affiliated with, endorsed by,
-or sponsored by LY Corporation. LINE is a trademark of LY Corporation.
+line-sandbox is an unofficial, independent development tool. It isn't affiliated
+with, endorsed by, or sponsored by LY Corporation. LINE is a trademark or
+registered trademark of LY Corporation.

@@ -24,6 +24,7 @@ describe("sandbox control API", () => {
     expect(page.headers.get("content-security-policy")).toContain("default-src 'self'");
     const html = await page.text();
     expect(html).toContain("<title>LINE Sandbox Simulator</title>");
+    expect(html).toContain("Unofficial development tool.");
     expect(html).toContain("/_sandbox/events");
   });
 
