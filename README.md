@@ -174,8 +174,8 @@ On a shared host, restrict access at the network layer:
 
 - **Messaging API** (`Authorization: Bearer <channelAccessToken>`): Reply, push,
   multicast, broadcast, profile, bot info, message content, webhook endpoint
-  get, set, and test, rich menus (images, default and per-user links), and
-  upload audience groups.
+  get, set, and test, rich menus (images, default and per-user links, and bulk
+  link and unlink), and upload audience groups.
 - **LINE Login** (no bot token): `GET /oauth2/v2.1/verify?access_token=` and
   `GET /v2/profile` with a virtual user's `accessToken`. The `client_id` is the
   channel's `loginChannelId`.
@@ -199,9 +199,16 @@ The sandbox follows LINE on purpose in these cases, so bugs surface locally:
 - Rich menu images are at most 1 MiB, and request bodies over 15 MiB get a 413.
 - Unknown recipients get a 400, and unknown or missing tokens get LINE's 401
   message.
+- Bulk rich menu link and unlink take 1 to 500 user IDs and reject the whole
+  request on any error. They skip well-formed user IDs that aren't users of the
+  channel.
 
-The sandbox doesn't emulate narrowcast, insights, groups and rooms, signed ID
-tokens, or the Channel Access Token API.
+The sandbox differs from LINE in these cases:
+
+- LINE applies a bulk rich menu link or unlink in the background, typically
+  within a few seconds. The sandbox applies it before it responds.
+- The sandbox doesn't emulate narrowcast, insights, groups and rooms, signed ID
+  tokens, or the Channel Access Token API.
 
 ## Packages
 

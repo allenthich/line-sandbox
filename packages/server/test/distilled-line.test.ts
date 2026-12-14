@@ -227,6 +227,29 @@ describe("official @distilled.cloud/line compatibility", () => {
     await Effect.runPromise(
       LineMessaging.unlinkRichMenuIdFromUser({ userId: user.userId }).pipe(Effect.provide(bot)),
     );
+
+    await Effect.runPromise(
+      LineMessaging.linkRichMenuIdToUsers({
+        richMenuId: created.richMenuId,
+        userIds: [user.userId],
+      }).pipe(Effect.provide(bot)),
+    );
+    const bulkLinked = await Effect.runPromise(
+      LineMessaging.getRichMenuIdOfUser({ userId: user.userId }).pipe(Effect.provide(bot)),
+    );
+    expect(bulkLinked.richMenuId).toBe(created.richMenuId);
+    await Effect.runPromise(
+      LineMessaging.unlinkRichMenuIdFromUsers({ userIds: [user.userId] }).pipe(Effect.provide(bot)),
+    );
+    const bulkUnlinked = await Effect.runPromise(
+      LineMessaging.getRichMenuIdOfUser({ userId: user.userId }).pipe(
+        Effect.flip,
+        LineRetry.none,
+        Effect.provide(bot),
+      ),
+    );
+    expect(bulkUnlinked._tag).toBe("NotFound");
+
     await Effect.runPromise(LineMessaging.cancelDefaultRichMenu({}).pipe(Effect.provide(bot)));
     await Effect.runPromise(
       LineMessaging.deleteRichMenu({ richMenuId: created.richMenuId }).pipe(Effect.provide(bot)),
