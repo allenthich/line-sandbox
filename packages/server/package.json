@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "LINE platform emulator: Messaging API, LINE Login, LIFF, a sandbox control API and a simulator UI.",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "scripts": {

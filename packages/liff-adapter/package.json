@@ -2,6 +2,12 @@
   "name": "@line-sandbox/liff",
   "version": "0.0.0",
   "description": "A @line/liff adapter that runs against line-sandbox locally and delegates to the real SDK in production.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/allenthich/line-sandbox.git",
+    "directory": "packages/liff-adapter"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,8 +23,12 @@
   },
   "sideEffects": false,
   "files": [
-    "dist"
+    "dist",
+    "!dist/**/*.map"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },

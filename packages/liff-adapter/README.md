@@ -83,3 +83,11 @@ separate chunk that only sandbox mode imports, so live mode never loads it.
 `mountPersonaSwitcher({ sandboxUrl, channelId })` from
 `@line-sandbox/liff/sandbox` adds a floating user picker to a development page.
 Picking a user reloads the page with that user's `sandbox_token`.
+
+## License
+
+`@line-sandbox/liff` is available under the [MIT License](LICENSE).
+
+`@line-sandbox/liff` is an unofficial, independent development tool. It isn't
+affiliated with, endorsed by, or sponsored by LY Corporation. LINE is a
+trademark or registered trademark of LY Corporation.

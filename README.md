@@ -6,8 +6,9 @@ adapter that runs your LIFF app against the emulator. Point a bot or a LIFF app
 at it in development, CI, QA, or an AI agent's loop: you need no LINE account,
 no tunnel, and no real users.
 
-The project is pre-release (version `0.0.0`) and is for development and testing
-only. Report problems in this repository's GitHub issue tracker.
+The project is pre-1.0 and is for development and testing only. It's an
+unofficial tool that isn't affiliated with LY Corporation. Report problems in
+this repository's GitHub issue tracker.
 
 ## How it works
 
@@ -235,3 +236,27 @@ docker build -t line-sandbox .
 ```
 
 For repository conventions, see [AGENTS.md](AGENTS.md).
+
+### Cut a release
+
+release-please automates releases. As Conventional Commits land on `main`, the
+Release workflow keeps a release pull request open with the next version and
+changelog. When you merge that pull request, the workflow tags `vX.Y.Z`, creates
+the GitHub release, and pushes the Docker image to
+`ghcr.io/allenthich/line-sandbox`. While the version is below 1.0, a breaking
+change raises the minor version.
+
+The workflow also publishes `@line-sandbox/liff` to npm when the repository
+variable `NPM_PUBLISH` is `true`. Set it after the package exists on npm and has
+this repository's `release.yml` as its trusted publisher.
+
+Don't edit versions by hand. release-please updates
+`.release-please-manifest.json`, every `package.json`, and `package-lock.json`.
+
+## License
+
+line-sandbox is available under the [MIT License](LICENSE).
+
+line-sandbox is an unofficial, independent development tool. It isn't affiliated
+with, endorsed by, or sponsored by LY Corporation. LINE is a trademark or
+registered trademark of LY Corporation.
