@@ -94,7 +94,7 @@ import { configureLiff } from "@line-sandbox/liff";
 configureLiff({ sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL });
 ```
 
-For setup, sandbox-mode behavior, and options, see the
+For installation, setup, sandbox-mode behavior, and options, see the
 [`@line-sandbox/liff` README](packages/liff-adapter/README.md).
 
 ## Switch to real LINE
@@ -246,9 +246,9 @@ the GitHub release, and pushes the Docker image to
 `ghcr.io/allenthich/line-sandbox`. While the version is below 1.0, a breaking
 change raises the minor version.
 
-The workflow also publishes `@line-sandbox/liff` to npm when the repository
-variable `NPM_PUBLISH` is `true`. Set it after the package exists on npm and has
-this repository's `release.yml` as its trusted publisher.
+The workflow also attaches the `@line-sandbox/liff` package to the release as
+`line-sandbox-liff.tgz`, and release-please updates the install command in the
+adapter's README.
 
 Don't edit versions by hand. release-please updates
 `.release-please-manifest.json`, every `package.json`, and `package-lock.json`.

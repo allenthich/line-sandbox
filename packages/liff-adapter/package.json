@@ -26,9 +26,6 @@
     "dist",
     "!dist/**/*.map"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },
