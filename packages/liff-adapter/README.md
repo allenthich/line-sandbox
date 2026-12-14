@@ -5,6 +5,23 @@ and QA environments, it runs your LIFF app against
 [line-sandbox](/README.md). In production, it delegates to the real `@line/liff`
 SDK, an optional peer dependency.
 
+## Install
+
+Each line-sandbox release on GitHub carries the package as
+`line-sandbox-liff.tgz`. Install it from the release's URL:
+
+<!-- x-release-please-start-version -->
+
+```shell
+npm install https://github.com/allenthich/line-sandbox/releases/download/v0.1.0/line-sandbox-liff.tgz
+```
+
+<!-- x-release-please-end -->
+
+Your lockfile records the URL and the file's hash. To upgrade, run the same
+command with a newer release's version. Install `@line/liff` as well if your
+app uses it in production.
+
 ## Migrate with a one-line import swap
 
 Configure the adapter once in your app's entry point, for example `main.tsx`:
