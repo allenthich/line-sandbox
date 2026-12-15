@@ -872,7 +872,7 @@ const make = (db: DatabaseSync) => {
     const now = yield* Clock.currentTimeMillis;
     if (input.providerId !== undefined) {
       const loginField = (
-        ["loginChannelId", "loginChannelAccessToken", "liffEndpointUrl"] as const
+        ["loginChannelId", "loginChannelAccessToken", "liffEndpointUrl", "liffId"] as const
       ).find((field) => input[field] !== undefined);
       if (loginField !== undefined) {
         return yield* new BadRequestError({

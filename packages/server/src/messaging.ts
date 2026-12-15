@@ -93,6 +93,9 @@ export const requireProfile = Effect.fn("Messaging.requireProfile")(function* (
 ) {
   const store = yield* SandboxStore;
   const user = yield* store.getUser(userId);
+  if (user.providerId !== channel.providerId) {
+    return yield* new NotFoundError({ message: "Not found" });
+  }
   const friendship = yield* store.getFriendship(channel.channelId, userId);
   const readable =
     friendship === "friend" ||

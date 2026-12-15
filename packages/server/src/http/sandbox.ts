@@ -108,7 +108,9 @@ const channelView = Effect.fn("Sandbox.channelView")(function* <A extends Channe
   channel: A,
 ) {
   const store = yield* SandboxStore;
-  return withLiffApps(channel, yield* store.listLiffApps());
+  const apps =
+    channel.loginChannelId === null ? [] : yield* store.listLiffApps(channel.loginChannelId);
+  return withLiffApps(channel, apps);
 });
 
 /** The response to a creation, which made at most one LIFF app. */
