@@ -13,7 +13,7 @@ Each line-sandbox release on GitHub carries the package as
 <!-- x-release-please-start-version -->
 
 ```shell
-npm install https://github.com/allenthich/line-sandbox/releases/download/v0.1.0/line-sandbox-liff.tgz
+npm install https://github.com/allenthich/line-sandbox/releases/download/v0.2.0/line-sandbox-liff.tgz
 ```
 
 <!-- x-release-please-end -->
