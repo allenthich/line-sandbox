@@ -1,6 +1,6 @@
 {
   "name": "@line-sandbox/liff",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A @line/liff adapter that runs against line-sandbox locally and delegates to the real SDK in production.",
   "license": "MIT",
   "repository": {
