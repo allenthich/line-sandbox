@@ -4,6 +4,7 @@ import type {
   LiffContext,
   LiffDecodedIdToken,
   LiffEnvironment,
+  LiffLoginOptions,
   LiffProfile,
   SandboxUser,
 } from "./types.ts";
@@ -28,6 +29,7 @@ export const defaultEnvironment = (): LiffEnvironment => ({
   fetch: (input, init) => globalThis.fetch(input, init),
   location: globalThis.location ?? { href: "http://localhost/" },
   replaceUrl: (url) => globalThis.history?.replaceState(globalThis.history.state, "", url),
+  navigate: (url) => globalThis.location?.assign(url),
   storage: sessionStorageOf(globalThis),
   open: (url, target) => {
     globalThis.open?.(url, target);
@@ -203,13 +205,25 @@ export const createSandboxClient = (
     return token;
   };
 
-  const login = async () => {
-    if (token !== null) return;
+  const signIn = async () => {
     const user = await selectUser();
     if (user === undefined) {
       throw new LiffSandboxError("No sandbox user was selected to log in as");
     }
     await activate(user.accessToken);
+    return user;
+  };
+
+  /**
+   * Like `@line/liff`, always leaves the page, even when signed in: apps rely on the next page
+   * load to continue. The token goes in the URL, as storage is per origin and can be blocked.
+   */
+  const login = async (loginOptions?: LiffLoginOptions) => {
+    const user = await signIn();
+    const url = new URL(loginOptions?.redirectUri ?? env.location.href, env.location.href);
+    url.searchParams.set(TOKEN_PARAM, user.accessToken);
+    url.searchParams.set(USER_ID_PARAM, user.userId);
+    env.navigate(url.toString());
   };
 
   const client: LiffClient = {
@@ -219,7 +233,7 @@ export const createSandboxClient = (
       if (existing !== null) {
         await activate(existing);
       } else if (options.withLoginOnExternalBrowser === true) {
-        await login();
+        await signIn();
       }
     },
     isLoggedIn: () => token !== null,

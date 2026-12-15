@@ -45,8 +45,11 @@ Then replace `import liff from "@line/liff"` with
 import liff from "@line-sandbox/liff";
 
 await liff.init({ liffId: "<your LIFF ID>" });
-if (!liff.isLoggedIn()) await liff.login();
-const profile = await liff.getProfile();
+if (!liff.isLoggedIn()) {
+  liff.login(); // Leaves the page; the next load is signed in.
+} else {
+  const profile = await liff.getProfile();
+}
 ```
 
 To avoid swapping imports across files in a Vite app, keep `configureLiff()` in
@@ -107,7 +110,11 @@ separate chunk that only sandbox mode imports, so live mode never loads it.
 - The simulator opens LIFF links with `?sandbox_token=…&sandbox_user_id=…`. The
   adapter verifies the token with `/oauth2/v2.1/verify`, keeps it in
   `sessionStorage`, and removes it from the address bar.
-- Without a token, `login()` calls `onSelectUser(users)` if you pass it.
+- `login()` leaves the page, as on LINE, even if a user is signed in. It loads
+  `redirectUri` with the user's `sandbox_token`, and `init()` then signs in.
+  Without `redirectUri`, it reloads the current page, where LINE opens the LIFF
+  app's endpoint URL.
+- To choose the user, `login()` calls `onSelectUser(users)` if you pass it.
   Otherwise, it picks `defaultUserId`, or the first user. `channelId` and
   `loginChannelId` limit the choice to the users of that channel's provider.
 - `getProfile()` calls the sandbox's `/v2/profile`, and `sendMessages()` posts

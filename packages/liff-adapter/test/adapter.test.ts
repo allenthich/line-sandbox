@@ -23,15 +23,17 @@ const memoryStorage = (): SessionStore & { readonly items: Map<string, string> }
 const browser = (href: string) => {
   const storage = memoryStorage();
   const replaced: Array<string> = [];
+  const navigated: Array<string> = [];
   const opened: Array<[string, string]> = [];
   const environment: Partial<LiffEnvironment> = {
     location: { href },
     storage,
     replaceUrl: (url) => void replaced.push(url),
+    navigate: (url) => void navigated.push(url),
     open: (url, target) => void opened.push([url, target]),
     language: "en-US",
   };
-  return { environment, storage, replaced, opened };
+  return { environment, storage, replaced, navigated, opened };
 };
 
 afterEach(() => {
@@ -288,6 +290,61 @@ describe("sandbox mode", () => {
     });
     await nobody.init();
     await expect(nobody.login()).rejects.toThrow(/No sandbox user/);
+  });
+
+  it("reloads the page on login, and the next page load is signed in", async () => {
+    const page = browser("http://localhost:5173/shop?item=1#top");
+    const options = { liffId: "l", sandboxUrl: sandbox.url, environment: page.environment };
+    const client = createLiffAdapter(options);
+    await client.init();
+    await client.login();
+    expect(page.navigated).toHaveLength(1);
+    const target = new URL(page.navigated[0] ?? "");
+    expect(`${target.origin}${target.pathname}${target.hash}`).toBe(
+      "http://localhost:5173/shop#top",
+    );
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      item: "1",
+      sandbox_token: alice.accessToken,
+      sandbox_user_id: alice.userId,
+    });
+
+    // No shared storage: the URL alone signs the next page in.
+    const next = browser(target.href);
+    const reloaded = createLiffAdapter({ ...options, environment: next.environment });
+    await reloaded.init();
+    expect(reloaded.isLoggedIn()).toBe(true);
+    expect(next.replaced).toEqual(["http://localhost:5173/shop?item=1#top"]);
+    expect(next.navigated).toEqual([]);
+  });
+
+  it("goes to redirectUri on login, and signs in again when already signed in", async () => {
+    const page = browser(
+      `http://localhost:5173/shop?sandbox_token=${encodeURIComponent(alice.accessToken)}`,
+    );
+    const client = createLiffAdapter({
+      liffId: "l",
+      sandboxUrl: sandbox.url,
+      defaultUserId: bob.userId,
+      environment: page.environment,
+    });
+    await client.init();
+    await client.login({ redirectUri: "http://localhost:5173/login?next=cart" });
+    expect(page.navigated).toEqual([
+      `http://localhost:5173/login?next=cart&sandbox_token=${bob.accessToken}&sandbox_user_id=${bob.userId}`,
+    ]);
+    expect(page.storage.items.get(TOKEN_KEY)).toBe(bob.accessToken);
+  });
+
+  it("does not leave the page when init signs in or login fails", async () => {
+    const page = browser("http://localhost:5173/");
+    const options = { liffId: "l", sandboxUrl: sandbox.url, environment: page.environment };
+    await createLiffAdapter({ ...options, withLoginOnExternalBrowser: true }).init();
+    page.storage.items.clear();
+    const nobody = createLiffAdapter({ ...options, onSelectUser: () => undefined });
+    await nobody.init();
+    await expect(nobody.login()).rejects.toThrow(/No sandbox user/);
+    expect(page.navigated).toEqual([]);
   });
 
   it("sends text messages as simulated user events", async () => {
