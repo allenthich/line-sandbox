@@ -329,4 +329,59 @@ describe("official @distilled.cloud/line compatibility", () => {
       LineLiff.deleteLIFFApp({ liffId: added.liffId }).pipe(Effect.provide(login)),
     );
   });
+
+  it("works for two bots of one provider, next to an unlinked login channel", async () => {
+    current = await seed();
+    const { sandbox, api } = current;
+    const create = async (path: string, body: Record<string, unknown>) =>
+      record((await api.post(`/_sandbox/${path}`, body)).json);
+    const { providerId } = await create("providers", { name: "Shop" });
+    const orders = await create("channels", { providerId, name: "Orders" });
+    const support = await create("channels", { providerId, name: "Support" });
+    const loginChannel = await create("login-channels", { providerId });
+    const userId = text((await create("users", { channelId: orders["channelId"] }))["userId"]);
+    const ordersBot = lineLayer(sandbox.url, text(orders["channelAccessToken"]));
+    const supportBot = lineLayer(sandbox.url, text(support["channelAccessToken"]));
+    const login = lineLayer(sandbox.url, text(loginChannel["loginChannelAccessToken"]));
+    const push = LineMessaging.pushMessage({
+      to: userId,
+      messages: [{ type: "text", text: "hello" }],
+    });
+    const getProfile = LineMessaging.getProfile({ userId });
+
+    expect((await Effect.runPromise(getProfile.pipe(Effect.provide(ordersBot)))).userId).toBe(
+      userId,
+    );
+    await Effect.runPromise(push.pipe(Effect.provide(ordersBot)));
+
+    // Not a friend yet: the push decodes as a success that reaches nobody.
+    const lost = await Effect.runPromise(push.pipe(Effect.provide(supportBot)));
+    expect(lost.sentMessages).toHaveLength(1);
+    const hidden = await Effect.runPromise(
+      getProfile.pipe(Effect.flip, LineRetry.none, Effect.provide(supportBot)),
+    );
+    expect(hidden._tag).toBe("NotFound");
+
+    await api.post("/_sandbox/events", { channelId: support["channelId"], userId, type: "follow" });
+    await Effect.runPromise(push.pipe(Effect.provide(supportBot)));
+    expect((await Effect.runPromise(getProfile.pipe(Effect.provide(supportBot)))).userId).toBe(
+      userId,
+    );
+    const { messages } = record(
+      (await api.get(`/_sandbox/messages?direction=outbound&userId=${userId}`)).json,
+    );
+    expect(list(messages).map((message) => message["channelId"])).toEqual([
+      orders["channelId"],
+      support["channelId"],
+    ]);
+
+    const added = await Effect.runPromise(
+      LineLiff.addLIFFApp({ view: { type: "full", url: "http://localhost:5173/app" } }).pipe(
+        Effect.provide(login),
+      ),
+    );
+    expect(added.liffId).toMatch(new RegExp(`^${text(loginChannel["loginChannelId"])}-`));
+    const apps = await Effect.runPromise(LineLiff.getAllLIFFApps({}).pipe(Effect.provide(login)));
+    expect(apps.apps?.map((app) => app.liffId)).toEqual([added.liffId]);
+  });
 });

@@ -15,7 +15,7 @@ import {
   StoreError,
   UnauthorizedError,
 } from "../errors.ts";
-import { SandboxStore } from "../store.ts";
+import { SandboxStore, type TokenKind } from "../store.ts";
 
 export type RouteError =
   | BadRequestError
@@ -27,7 +27,7 @@ export type RouteError =
   | Schema.SchemaError
   | HttpServerError.HttpServerError;
 
-export const INVALID_TOKEN = "Authentication failed due to the following reason: invalid token.";
+const INVALID_TOKEN = "Authentication failed due to the following reason: invalid token.";
 
 export const json = (body: unknown, status = 200) =>
   HttpServerResponse.jsonUnsafe(body, { status });
@@ -130,27 +130,62 @@ export const bearerToken = Effect.map(HttpServerRequest.HttpServerRequest, (requ
   return match?.[1];
 });
 
-/** Resolves the channel from `Authorization: Bearer <channelAccessToken>`. */
-export const authenticatedChannel = Effect.gen(function* () {
-  const token = yield* bearerToken;
+/**
+ * Logs why a token was rejected, as LINE's response doesn't say. Logs the owner of the token and
+ * never the token, or part of it: this log often ends up in CI output.
+ */
+export const warnRejectedToken = Effect.fn("Http.warnRejectedToken")(function* (rejection: {
+  readonly status: number;
+  readonly expected: TokenKind;
+  readonly token: string | undefined;
+  readonly missing: string;
+}) {
+  const { status, expected, token, missing } = rejection;
+  const request = yield* HttpServerRequest.HttpServerRequest;
   const store = yield* SandboxStore;
-  const channel = token === undefined ? undefined : yield* store.findChannelByToken(token);
-  if (channel === undefined) {
-    return yield* new UnauthorizedError({ message: INVALID_TOKEN });
-  }
-  return channel;
+  const owner = token === undefined ? undefined : yield* store.identifyToken(token);
+  const reason =
+    token === undefined
+      ? `no ${missing}`
+      : owner !== undefined
+        ? `this is the ${owner.kind} access token of "${owner.name}" (${owner.id}); this API needs a ${expected} access token`
+        : `no ${expected} in this sandbox has this token. Tokens from real LINE, or from before a reset, don't work here`;
+  yield* Effect.logWarning(`${status} on ${request.url.split("?")[0]}: ${reason}`);
 });
 
-/** Resolves the channel from `Authorization: Bearer <loginChannelAccessToken>` (LIFF server API). */
-export const authenticatedLoginChannel = Effect.gen(function* () {
-  const token = yield* bearerToken;
-  const store = yield* SandboxStore;
-  const channel = token === undefined ? undefined : yield* store.findChannelByLoginToken(token);
-  if (channel === undefined) {
-    return yield* new UnauthorizedError({ message: INVALID_TOKEN });
-  }
-  return channel;
-});
+const authenticated = <A>(
+  expected: TokenKind,
+  find: (
+    store: SandboxStore["Service"],
+    token: string,
+  ) => Effect.Effect<A | undefined, NotFoundError | StoreError>,
+) =>
+  Effect.gen(function* () {
+    const token = yield* bearerToken;
+    const store = yield* SandboxStore;
+    const owner = token === undefined ? undefined : yield* find(store, token);
+    if (owner === undefined) {
+      const missing = '"Authorization: Bearer" header';
+      yield* warnRejectedToken({ status: 401, expected, token, missing });
+      return yield* new UnauthorizedError({ message: INVALID_TOKEN });
+    }
+    return owner;
+  });
+
+/** Resolves the channel from `Authorization: Bearer <channelAccessToken>`. */
+export const authenticatedChannel = authenticated("Messaging API channel", (store, token) =>
+  store.findChannelByToken(token),
+);
+
+/** Resolves the login channel from its access token (LIFF server API). */
+export const authenticatedLoginChannel = authenticated("LINE Login channel", (store, token) =>
+  store.findLoginChannelByToken(token),
+);
+
+/** Resolves the user from a user access token (LINE Login). */
+export const authenticatedUser = authenticated("user", (store, token) =>
+  store.findUserByToken(token),
+);
 
 export const isHttpUrl = (value: string) => {
   try {

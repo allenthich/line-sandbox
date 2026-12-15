@@ -4,9 +4,10 @@ import { BadRequestError, NotFoundError } from "../errors.ts";
 import {
   parseRetryKey,
   recordOutbound,
-  requireChannelUser,
-  requireRecipient,
+  requireProfile,
+  resolveRecipient,
   validateMessages,
+  warnUndelivered,
 } from "../messaging.ts";
 import { SandboxStore, type AudienceGroup, type RichMenu } from "../store.ts";
 import { WebhookDispatcher } from "../webhook.ts";
@@ -77,13 +78,15 @@ const retryKey = Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =
 const sent = (result: { readonly requestId: string }, body: unknown) =>
   HttpServerResponse.setHeader(json(body), "x-line-request-id", result.requestId);
 
+const USER_ID = /^U[0-9a-f]{32}$/;
+
 const validateUserIds = Effect.fn("Bot.validateUserIds")(function* (
   userIds: ReadonlyArray<string>,
 ) {
   if (userIds.length < 1 || userIds.length > 500) {
     return yield* new BadRequestError({ message: "Size must be between 1 and 500" });
   }
-  const invalid = userIds.findIndex((userId) => !/^U[0-9a-f]{32}$/.test(userId));
+  const invalid = userIds.findIndex((userId) => !USER_ID.test(userId));
   if (invalid !== -1) {
     return yield* new BadRequestError({
       message: `The property, 'userIds[${invalid}]', in the request body is invalid (line: -, column: -)`,
@@ -125,7 +128,12 @@ const messagingRoutes = [
       const request = yield* body(ReplyBody);
       const messages = yield* validateMessages(request.messages);
       const userId = yield* store.consumeReplyToken(channel.channelId, request.replyToken);
-      const result = yield* recordOutbound(channel, [userId], messages, "reply");
+      const result = yield* recordOutbound(
+        channel,
+        [{ userId, delivered: true }],
+        messages,
+        "reply",
+      );
       return sent(result, { sentMessages: result.sentMessages });
     }),
   ),
@@ -137,8 +145,9 @@ const messagingRoutes = [
       const key = yield* retryKey;
       const request = yield* body(PushBody);
       const messages = yield* validateMessages(request.messages);
-      const user = yield* requireRecipient(channel, request.to);
-      const result = yield* recordOutbound(channel, [user.userId], messages, "push", key);
+      const recipients = [yield* resolveRecipient(channel, request.to, "push")];
+      const result = yield* recordOutbound(channel, recipients, messages, "push", key);
+      yield* warnUndelivered(channel, recipients, "push");
       return sent(result, { sentMessages: result.sentMessages });
     }),
   ),
@@ -153,14 +162,11 @@ const messagingRoutes = [
       if (request.to.length < 1 || request.to.length > 500) {
         return yield* new BadRequestError({ message: "Size must be between 1 and 500" });
       }
-      const users = yield* Effect.forEach(request.to, (to) => requireRecipient(channel, to));
-      const result = yield* recordOutbound(
-        channel,
-        users.map((user) => user.userId),
-        messages,
-        "multicast",
-        key,
+      const recipients = yield* Effect.forEach(request.to, (to) =>
+        resolveRecipient(channel, to, "multicast"),
       );
+      const result = yield* recordOutbound(channel, recipients, messages, "multicast", key);
+      yield* warnUndelivered(channel, recipients, "multicast");
       return sent(result, {});
     }),
   ),
@@ -173,10 +179,10 @@ const messagingRoutes = [
       const key = yield* retryKey;
       const request = yield* body(BroadcastBody);
       const messages = yield* validateMessages(request.messages);
-      const users = yield* store.listUsers({ channelId: channel.channelId });
+      const followerIds = yield* store.listFollowerIds(channel.channelId);
       const result = yield* recordOutbound(
         channel,
-        users.map((user) => user.userId),
+        followerIds.map((userId) => ({ userId, delivered: true })),
         messages,
         "broadcast",
         key,
@@ -189,7 +195,7 @@ const messagingRoutes = [
     "/v2/bot/profile/:userId",
     Effect.gen(function* () {
       const channel = yield* authenticatedChannel;
-      const user = yield* requireChannelUser(channel, yield* param("userId"));
+      const user = yield* requireProfile(channel, yield* param("userId"));
       return json({
         userId: user.userId,
         displayName: user.displayName,
@@ -389,8 +395,15 @@ const richMenuRoutes = [
     Effect.gen(function* () {
       const channel = yield* authenticatedChannel;
       const store = yield* SandboxStore;
-      const user = yield* requireChannelUser(channel, yield* param("userId"));
-      yield* store.linkUserRichMenu(channel.channelId, user.userId, yield* param("richMenuId"));
+      const userId = yield* param("userId");
+      const richMenuId = yield* param("richMenuId");
+      yield* store.requireRichMenuImage(channel.channelId, richMenuId);
+      if (!USER_ID.test(userId)) {
+        return yield* new BadRequestError({
+          message: "The value for the 'userId' parameter is invalid",
+        });
+      }
+      yield* store.linkUsersRichMenu(channel.channelId, [userId], richMenuId);
       return json({});
     }),
   ),

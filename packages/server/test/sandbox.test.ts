@@ -40,7 +40,7 @@ describe("sandbox control API", () => {
     expect(channel["channelId"]).toMatch(/^\d{10}$/);
     expect(channel["botUserId"]).toMatch(/^U[0-9a-f]{32}$/);
     expect(channel["basicId"]).toMatch(/^@/);
-    expect(channel["channelSecret"]).toMatch(/^[0-9a-f]{32}$/);
+    expect(channel["channelSecret"]).toMatch(/^sb_secret_[0-9a-f]{32}$/);
     expect(channel["webhookActive"]).toBe(true);
     expect(channel["liffId"]).toMatch(new RegExp(`^${String(channel["loginChannelId"])}-`));
     expect(list(channel["liffApps"])[0]).toMatchObject({

@@ -1,17 +1,16 @@
 import { Effect, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { UnauthorizedError } from "../errors.ts";
 import { SandboxStore, type LiffApp } from "../store.ts";
 import {
   authenticatedLoginChannel,
-  bearerToken,
+  authenticatedUser,
   body,
-  INVALID_TOKEN,
   json,
   JsonObject,
   param,
   query,
   route,
+  warnRejectedToken,
 } from "./support.ts";
 
 const LiffView = Schema.Struct({
@@ -47,16 +46,6 @@ const LOGIN_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export const liffAppJson = (app: LiffApp) => ({ liffId: app.liffId, ...app.body });
 
-const loginUser = Effect.gen(function* () {
-  const token = yield* bearerToken;
-  const store = yield* SandboxStore;
-  const user = token === undefined ? undefined : yield* store.findUserByToken(token);
-  if (user === undefined) {
-    return yield* new UnauthorizedError({ message: INVALID_TOKEN });
-  }
-  return user;
-});
-
 const loginRoutes = [
   route(
     "GET",
@@ -66,6 +55,8 @@ const loginRoutes = [
       const token = yield* query("access_token");
       const user = token === undefined ? undefined : yield* store.findUserByToken(token);
       if (user === undefined) {
+        const missing = '"access_token" query parameter';
+        yield* warnRejectedToken({ status: 400, expected: "user", token, missing });
         return json(
           { error: "invalid_request", error_description: "access token expired or invalid" },
           400,
@@ -73,7 +64,7 @@ const loginRoutes = [
       }
       return json({
         scope: "profile openid",
-        client_id: user.loginChannelId ?? "",
+        client_id: user.loginChannelId,
         expires_in: LOGIN_TOKEN_TTL_SECONDS,
       });
     }),
@@ -82,7 +73,7 @@ const loginRoutes = [
     "GET",
     "/v2/profile",
     Effect.gen(function* () {
-      const user = yield* loginUser;
+      const user = yield* authenticatedUser;
       return json({
         userId: user.userId,
         displayName: user.displayName,
@@ -102,7 +93,7 @@ const liffRoutes = [
     Effect.gen(function* () {
       const channel = yield* authenticatedLoginChannel;
       const store = yield* SandboxStore;
-      const apps = yield* store.listLiffApps(channel.channelId);
+      const apps = yield* store.listLiffApps(channel.loginChannelId);
       // LINE answers 404, not an empty list, when the channel has no LIFF apps.
       return apps.length === 0
         ? json({ message: "no LIFF app found" }, 404)
@@ -116,7 +107,7 @@ const liffRoutes = [
       const channel = yield* authenticatedLoginChannel;
       const store = yield* SandboxStore;
       const request = yield* body(CreateLiffBody);
-      const app = yield* store.createLiffApp(channel, request);
+      const app = yield* store.createLiffApp(channel.loginChannelId, request);
       return json({ liffId: app.liffId });
     }),
   ),
@@ -127,7 +118,7 @@ const liffRoutes = [
       const channel = yield* authenticatedLoginChannel;
       const store = yield* SandboxStore;
       const patch = yield* body(UpdateLiffBody);
-      yield* store.updateLiffApp(channel.channelId, yield* param("liffId"), patch);
+      yield* store.updateLiffApp(channel.loginChannelId, yield* param("liffId"), patch);
       return HttpServerResponse.empty({ status: 200 });
     }),
   ),
@@ -137,7 +128,7 @@ const liffRoutes = [
     Effect.gen(function* () {
       const channel = yield* authenticatedLoginChannel;
       const store = yield* SandboxStore;
-      yield* store.deleteLiffApp(channel.channelId, yield* param("liffId"));
+      yield* store.deleteLiffApp(channel.loginChannelId, yield* param("liffId"));
       return HttpServerResponse.empty({ status: 200 });
     }),
   ),
