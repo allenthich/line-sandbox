@@ -584,8 +584,6 @@
         channelId: sessionStorage.getItem("sandbox.channelId"),
         loginChannelId: sessionStorage.getItem("sandbox.loginChannelId"),
         userId: sessionStorage.getItem("sandbox.userId"),
-        // The open form in the list or a card. The element is kept, so a render keeps its input.
-        form: null,
         tab: "chat",
         feedKey: "",
         menuKey: "",
@@ -1081,7 +1079,7 @@
                 ),
                 async ({ url = "" }) => {
                   // Checked here because the LIFF server API takes any string.
-                  if (!/^https?:\/\//i.test(url))
+                  if (!/^https?:\/\//i.test(url) || !safeUrl(url))
                     throw new Error("The LIFF endpoint URL must be an http(s) URL");
                   // The same API that a script calls on LINE, with the login channel's token.
                   await post(

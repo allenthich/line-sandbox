@@ -26,7 +26,7 @@ export const usersPath = ({
 }) => {
   const query = Object.entries({ channelId, loginChannelId })
     .flatMap(([name, value]) =>
-      value === undefined ? [] : [`${name}=${encodeURIComponent(value)}`],
+      value === undefined || value === "" ? [] : [`${name}=${encodeURIComponent(value)}`],
     )
     .join("&");
   return query === "" ? "/_sandbox/users" : `/_sandbox/users?${query}`;
