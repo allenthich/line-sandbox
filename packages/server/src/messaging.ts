@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto";
 import { Clock, Effect } from "effect";
 import { BadRequestError, NotFoundError, RetryKeyAcceptedError } from "./errors.ts";
 import * as Ids from "./ids.ts";
-import { SandboxStore, type Channel, type MessageSource, type NewMessage } from "./store.ts";
+import {
+  SandboxStore,
+  type Channel,
+  type Friendship,
+  type MessageSource,
+  type NewMessage,
+} from "./store.ts";
 import { WebhookDispatcher } from "./webhook.ts";
 
 type JsonObject = Readonly<Record<string, unknown>>;
@@ -38,10 +44,23 @@ export const validateMessages = (messages: ReadonlyArray<JsonObject>) => {
       );
 };
 
-/** The user must exist and belong to the channel; LINE reports a bad recipient as a 400. */
-export const requireRecipient = Effect.fn("Messaging.requireRecipient")(function* (
+export interface Recipient {
+  readonly userId: string;
+  readonly friendship: Friendship;
+  /** LINE answers 200 even when the message reaches nobody. */
+  readonly delivered: boolean;
+}
+
+const PUSH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Resolves a push or multicast recipient. A user ID of another provider is a 400. A user who is
+ * not a friend is accepted but gets nothing, except a push within 7 days of messaging the bot.
+ */
+export const resolveRecipient = Effect.fn("Messaging.resolveRecipient")(function* (
   channel: Channel,
   userId: string,
+  source: "push" | "multicast",
 ) {
   const store = yield* SandboxStore;
   const invalid = new BadRequestError({
@@ -50,20 +69,39 @@ export const requireRecipient = Effect.fn("Messaging.requireRecipient")(function
   const user = yield* store
     .getUser(userId)
     .pipe(Effect.catchTag("NotFoundError", () => Effect.fail(invalid)));
-  if (user.channelId !== channel.channelId) {
+  if (user.providerId !== channel.providerId) {
     return yield* invalid;
   }
-  return user;
+  const friendship = yield* store.getFriendship(channel.channelId, userId);
+  let delivered = friendship === "friend";
+  if (friendship === "none" && source === "push") {
+    const messagedAt = yield* store.lastMessagedAt(channel.channelId, userId);
+    const now = yield* Clock.currentTimeMillis;
+    delivered = messagedAt !== undefined && messagedAt > now - PUSH_WINDOW_MS;
+  }
+  const recipient: Recipient = { userId, friendship, delivered };
+  return recipient;
 });
 
-/** A user the bot may read (profile, rich menu links): 404 when unknown to the channel. */
-export const requireChannelUser = Effect.fn("Messaging.requireChannelUser")(function* (
+/**
+ * A user whose profile the bot may read: a friend, or someone who messaged it without adding it.
+ * Anyone else is a 404.
+ */
+export const requireProfile = Effect.fn("Messaging.requireProfile")(function* (
   channel: Channel,
   userId: string,
 ) {
   const store = yield* SandboxStore;
   const user = yield* store.getUser(userId);
-  if (user.channelId !== channel.channelId) {
+  if (user.providerId !== channel.providerId) {
+    return yield* new NotFoundError({ message: "Not found" });
+  }
+  const friendship = yield* store.getFriendship(channel.channelId, userId);
+  const readable =
+    friendship === "friend" ||
+    (friendship === "none" &&
+      (yield* store.lastMessagedAt(channel.channelId, userId)) !== undefined);
+  if (!readable) {
     return yield* new NotFoundError({ message: "Not found" });
   }
   return user;
@@ -78,20 +116,22 @@ export const parseRetryKey = (value: string | undefined) =>
     : Effect.fail(new BadRequestError({ message: "The retry key must be a UUID" }));
 
 /**
- * Records outbound messages under a new request ID. A replayed retry key records nothing and
- * fails with the request ID the key was first accepted with.
+ * Records outbound messages under a new request ID, storing only those to delivered recipients.
+ * A replayed retry key records nothing and fails with the request ID the key was first accepted
+ * with.
  */
 export const recordOutbound = Effect.fn("Messaging.recordOutbound")(function* (
   channel: Channel,
-  userIds: ReadonlyArray<string>,
+  recipients: ReadonlyArray<Pick<Recipient, "userId" | "delivered">>,
   messages: ReadonlyArray<JsonObject>,
   source: MessageSource,
   retryKey?: string,
 ) {
   const store = yield* SandboxStore;
-  const rows: ReadonlyArray<NewMessage & { readonly quoteToken: string }> = userIds.flatMap(
-    (userId) =>
+  const rows: ReadonlyArray<NewMessage & { quoteToken: string; delivered: boolean }> =
+    recipients.flatMap(({ userId, delivered }) =>
       messages.map((message) => ({
+        delivered,
         messageId: Ids.newMessageId(),
         quoteToken: Ids.newQuoteToken(),
         channelId: channel.channelId,
@@ -100,10 +140,10 @@ export const recordOutbound = Effect.fn("Messaging.recordOutbound")(function* (
         source,
         message,
       })),
-  );
+    );
   const requestId = randomUUID();
   const replay = yield* store.insertMessages(
-    rows,
+    rows.filter((row) => row.delivered),
     retryKey === undefined ? undefined : { channelId: channel.channelId, retryKey, requestId },
   );
   if (replay !== undefined) {
@@ -114,6 +154,23 @@ export const recordOutbound = Effect.fn("Messaging.recordOutbound")(function* (
     sentMessages: rows.map((row) => ({ id: row.messageId, quoteToken: row.quoteToken })),
   };
 });
+
+/** Says why an accepted push or multicast is missing from the chat; the bot only sees a 200. */
+export const warnUndelivered = (
+  channel: Channel,
+  recipients: ReadonlyArray<Recipient>,
+  source: "push" | "multicast",
+) =>
+  Effect.forEach(
+    recipients.filter((recipient) => !recipient.delivered),
+    ({ userId, friendship }) =>
+      Effect.logWarning(
+        `${source} to ${userId} answered 200 but was not delivered: the user ${
+          friendship === "blocked" ? "blocked" : "is not a friend of"
+        } channel ${channel.channelId} ("${channel.name}")`,
+      ),
+    { discard: true },
+  );
 
 export type SimulatedEventType = "follow" | "unfollow" | "text" | "image" | "postback";
 
@@ -132,7 +189,7 @@ const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /**
- * Simulates one user action: records it, signs the webhook payload with the channel
+ * Simulates one user action: records it, updates the friendship, signs the webhook payload with the channel
  * secret, and delivers it to the channel's webhook when one is set and active.
  */
 export const simulateEvent = Effect.fn("Sandbox.simulateEvent")(function* (input: SimulatedEvent) {
@@ -140,8 +197,10 @@ export const simulateEvent = Effect.fn("Sandbox.simulateEvent")(function* (input
   const dispatcher = yield* WebhookDispatcher;
   const channel = yield* store.getChannel(input.channelId);
   const user = yield* store.getUser(input.userId);
-  if (user.channelId !== channel.channelId) {
-    return yield* new BadRequestError({ message: "The user does not belong to this channel" });
+  if (user.providerId !== channel.providerId) {
+    return yield* new BadRequestError({
+      message: `User ${user.userId} belongs to provider ${user.providerId}, but channel ${channel.channelId} belongs to provider ${channel.providerId}. LINE user IDs are valid only within their provider.`,
+    });
   }
   const timestamp = yield* Clock.currentTimeMillis;
   const base = {
@@ -168,12 +227,17 @@ export const simulateEvent = Effect.fn("Sandbox.simulateEvent")(function* (input
   let messageId: string | null = null;
   let event: JsonObject;
   switch (input.type) {
+    // Friendship changes before delivery: bots push and read the profile in these handlers.
     case "follow": {
+      const previous = yield* store.getFriendship(channel.channelId, user.userId);
+      yield* store.setFriendship(channel.channelId, user.userId, "friend");
       replyToken = yield* newReplyToken;
-      event = { type: "follow", replyToken, follow: { isUnblocked: false }, ...base };
+      const follow = { isUnblocked: previous === "blocked" };
+      event = { type: "follow", replyToken, follow, ...base };
       break;
     }
     case "unfollow": {
+      yield* store.setFriendship(channel.channelId, user.userId, "blocked");
       event = { type: "unfollow", ...base };
       break;
     }

@@ -3,7 +3,7 @@ import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { BadRequestError } from "../errors.ts";
 import { simulateEvent } from "../messaging.ts";
-import { SandboxStore, type Channel, type LiffApp, type SandboxUser } from "../store.ts";
+import { SandboxStore, type Channel, type LiffApp, type LoginChannel } from "../store.ts";
 import { liffAppJson } from "./login.ts";
 import {
   binary,
@@ -20,7 +20,33 @@ import {
 const Nullable = <S extends Schema.Top>(schema: S) => Schema.optional(Schema.NullOr(schema));
 const UserId = Schema.String.check(Schema.isPattern(/^U[0-9a-f]{32}$/));
 
+const ProviderId = Schema.String.check(Schema.isPattern(/^[\w~-]+$/));
+
+const CreateProviderBody = Schema.Struct({
+  name: Schema.optional(Schema.String),
+  providerId: Schema.optional(ProviderId),
+});
+
+const UpdateProviderBody = Schema.Struct({ name: Schema.optional(Schema.String) });
+
+const CreateLoginChannelBody = Schema.Struct({
+  providerId: Schema.String,
+  name: Schema.optional(Schema.String),
+  loginChannelId: Schema.optional(Schema.String),
+  loginChannelAccessToken: Schema.optional(Schema.String),
+  linkedChannelId: Nullable(Schema.String),
+  liffEndpointUrl: Schema.optional(Schema.String),
+  liffId: Schema.optional(Schema.String),
+});
+
+const UpdateLoginChannelBody = Schema.Struct({
+  providerId: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  linkedChannelId: Nullable(Schema.String),
+});
+
 const CreateChannelBody = Schema.Struct({
+  providerId: Schema.optional(Schema.String),
   name: Schema.optional(Schema.String),
   webhookUrl: Nullable(Schema.String),
   webhookActive: Schema.optional(Schema.Boolean),
@@ -37,6 +63,7 @@ const CreateChannelBody = Schema.Struct({
 });
 
 const UpdateChannelBody = Schema.Struct({
+  providerId: Schema.optional(Schema.String),
   name: Schema.optional(Schema.String),
   webhookUrl: Nullable(Schema.String),
   webhookActive: Schema.optional(Schema.Boolean),
@@ -48,6 +75,7 @@ const CreateUserBody = Schema.Struct({
   pictureUrl: Nullable(Schema.String),
   statusMessage: Nullable(Schema.String),
   language: Schema.optional(Schema.String),
+  providerId: Schema.optional(Schema.String),
   channelId: Schema.optional(Schema.String),
   loginChannelId: Schema.optional(Schema.String),
   userId: Schema.optional(UserId),
@@ -65,19 +93,48 @@ const EventBody = Schema.Struct({
   params: Schema.optional(JsonObject),
 });
 
-const channelJson = (channel: Channel, apps: ReadonlyArray<LiffApp>) => ({
+/** Adds the LIFF apps of the login channel, or of the login channel linked to a bot. */
+const withLiffApps = <A extends Channel | LoginChannel>(
+  channel: A,
+  apps: ReadonlyArray<LiffApp>,
+) => ({
   ...channel,
   liffApps: apps
-    .filter((app) => app.channelId === channel.channelId)
+    .filter((app) => app.loginChannelId === channel.loginChannelId)
     .map((app) => ({ ...liffAppJson(app), liffUrl: `https://liff.line.me/${app.liffId}` })),
 });
 
-const userJson = (user: SandboxUser) => user;
-
-const channelView = Effect.fn("Sandbox.channelView")(function* (channel: Channel) {
+const channelView = Effect.fn("Sandbox.channelView")(function* <A extends Channel | LoginChannel>(
+  channel: A,
+) {
   const store = yield* SandboxStore;
-  return channelJson(channel, yield* store.listLiffApps(channel.channelId));
+  const apps =
+    channel.loginChannelId === null ? [] : yield* store.listLiffApps(channel.loginChannelId);
+  return withLiffApps(channel, apps);
 });
+
+/** The response to a creation, which made at most one LIFF app. */
+const createdView = Effect.fn("Sandbox.createdView")(function* (channel: Channel | LoginChannel) {
+  const view = yield* channelView(channel);
+  return json({ ...view, liffId: view.liffApps[0]?.liffId ?? null }, 201);
+});
+
+/**
+ * Nothing moves between providers, but a `providerId` that matches is fine: scripts may GET an
+ * object, edit it, and PATCH all of it back.
+ */
+const requireSameProvider = (
+  what: "channel" | "login channel",
+  current: { readonly providerId: string },
+  providerId: string | undefined,
+) =>
+  providerId === undefined || providerId === current.providerId
+    ? Effect.void
+    : Effect.fail(
+        new BadRequestError({
+          message: `providerId can't be changed: this ${what} belongs to provider ${current.providerId}. Create a new ${what} under the other provider.`,
+        }),
+      );
 
 /** Webhook and LIFF endpoint URLs must be http(s): the server posts to them, the UI opens them. */
 const requireHttpUrls = (urls: Readonly<Record<string, string | null | undefined>>) => {
@@ -131,27 +188,109 @@ const routes = [
   route("GET", "/", simulatorPage),
   route(
     "POST",
+    "/_sandbox/providers",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      return json(yield* store.createProvider(yield* body(CreateProviderBody)), 201);
+    }),
+  ),
+  route(
+    "GET",
+    "/_sandbox/providers",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      return json({ providers: yield* store.listProviders() });
+    }),
+  ),
+  route(
+    "GET",
+    "/_sandbox/providers/:providerId",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      return json(yield* store.getProvider(yield* param("providerId")));
+    }),
+  ),
+  route(
+    "PATCH",
+    "/_sandbox/providers/:providerId",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      const patch = yield* body(UpdateProviderBody);
+      return json(yield* store.updateProvider(yield* param("providerId"), patch));
+    }),
+  ),
+  route(
+    "DELETE",
+    "/_sandbox/providers/:providerId",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      yield* store.deleteProvider(yield* param("providerId"));
+      return json({});
+    }),
+  ),
+  route(
+    "POST",
+    "/_sandbox/login-channels",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      const input = yield* body(CreateLoginChannelBody);
+      yield* requireHttpUrls({ liffEndpointUrl: input.liffEndpointUrl });
+      yield* requireLiffId(input.liffId, input.liffEndpointUrl);
+      return yield* createdView(yield* store.createLoginChannel(input));
+    }),
+  ),
+  route(
+    "GET",
+    "/_sandbox/login-channels",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      const channels = yield* store.listLoginChannels({ providerId: yield* query("providerId") });
+      const apps = yield* store.listLiffApps();
+      return json({ loginChannels: channels.map((channel) => withLiffApps(channel, apps)) });
+    }),
+  ),
+  route(
+    "GET",
+    "/_sandbox/login-channels/:loginChannelId",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      const channel = yield* store.getLoginChannel(yield* param("loginChannelId"));
+      return json(yield* channelView(channel));
+    }),
+  ),
+  route(
+    "PATCH",
+    "/_sandbox/login-channels/:loginChannelId",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      const { providerId, ...patch } = yield* body(UpdateLoginChannelBody);
+      const current = yield* store.getLoginChannel(yield* param("loginChannelId"));
+      yield* requireSameProvider("login channel", current, providerId);
+      const channel = yield* store.updateLoginChannel(current.loginChannelId, patch);
+      return json(yield* channelView(channel));
+    }),
+  ),
+  route(
+    "DELETE",
+    "/_sandbox/login-channels/:loginChannelId",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      yield* store.deleteLoginChannel(yield* param("loginChannelId"));
+      return json({});
+    }),
+  ),
+  route(
+    "POST",
     "/_sandbox/channels",
     Effect.gen(function* () {
       const store = yield* SandboxStore;
-      const { liffEndpointUrl, liffId, ...input } = yield* body(CreateChannelBody);
-      yield* requireHttpUrls({ webhookUrl: input.webhookUrl, liffEndpointUrl });
-      yield* requireLiffId(liffId, liffEndpointUrl);
-      const channel = yield* store.createChannel(input);
-      const liffApp =
-        liffEndpointUrl === undefined
-          ? undefined
-          : yield* (
-              store
-                .createLiffApp(
-                  channel,
-                  { view: { type: "full", url: liffEndpointUrl }, description: channel.name },
-                  liffId,
-                )
-                // A taken LIFF ID must not leave the channel behind.
-                .pipe(Effect.onError(() => Effect.ignore(store.deleteChannel(channel.channelId))))
-            );
-      return json({ ...(yield* channelView(channel)), liffId: liffApp?.liffId ?? null }, 201);
+      const input = yield* body(CreateChannelBody);
+      yield* requireHttpUrls({
+        webhookUrl: input.webhookUrl,
+        liffEndpointUrl: input.liffEndpointUrl,
+      });
+      yield* requireLiffId(input.liffId, input.liffEndpointUrl);
+      return yield* createdView(yield* store.createChannel(input));
     }),
   ),
   route(
@@ -159,9 +298,9 @@ const routes = [
     "/_sandbox/channels",
     Effect.gen(function* () {
       const store = yield* SandboxStore;
-      const channels = yield* store.listChannels();
+      const channels = yield* store.listChannels({ providerId: yield* query("providerId") });
       const apps = yield* store.listLiffApps();
-      return json({ channels: channels.map((channel) => channelJson(channel, apps)) });
+      return json({ channels: channels.map((channel) => withLiffApps(channel, apps)) });
     }),
   ),
   route(
@@ -178,9 +317,11 @@ const routes = [
     "/_sandbox/channels/:channelId",
     Effect.gen(function* () {
       const store = yield* SandboxStore;
-      const patch = yield* body(UpdateChannelBody);
+      const { providerId, ...patch } = yield* body(UpdateChannelBody);
       yield* requireHttpUrls({ webhookUrl: patch.webhookUrl });
-      const channel = yield* store.updateChannel(yield* param("channelId"), patch);
+      const current = yield* store.getChannel(yield* param("channelId"));
+      yield* requireSameProvider("channel", current, providerId);
+      const channel = yield* store.updateChannel(current.channelId, patch);
       return json(yield* channelView(channel));
     }),
   ),
@@ -198,8 +339,7 @@ const routes = [
     "/_sandbox/users",
     Effect.gen(function* () {
       const store = yield* SandboxStore;
-      const user = yield* store.createUser(yield* body(CreateUserBody));
-      return json(userJson(user), 201);
+      return json(yield* store.createUser(yield* body(CreateUserBody)), 201);
     }),
   ),
   route(
@@ -208,10 +348,11 @@ const routes = [
     Effect.gen(function* () {
       const store = yield* SandboxStore;
       const users = yield* store.listUsers({
+        providerId: yield* query("providerId"),
         channelId: yield* query("channelId"),
         loginChannelId: yield* query("loginChannelId"),
       });
-      return json({ users: users.map(userJson) });
+      return json({ users });
     }),
   ),
   route(
@@ -219,7 +360,7 @@ const routes = [
     "/_sandbox/users/:userId",
     Effect.gen(function* () {
       const store = yield* SandboxStore;
-      return json(userJson(yield* store.getUser(yield* param("userId"))));
+      return json(yield* store.getUser(yield* param("userId")));
     }),
   ),
   route(

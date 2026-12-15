@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PNG, record, seed, text, type Seeded } from "./support.ts";
+import { list, PNG, record, seed, text, type Seeded } from "./support.ts";
 
 // @line/bot-sdk v7 hardcodes its hosts in dist/endpoints.js and reads them on every call,
 // so apps point it at a mock by overwriting those exports from API_BASE_URL-style settings.
@@ -150,5 +150,49 @@ describe("@line/bot-sdk v7 against the sandbox", () => {
     });
     const result = await client.testWebhookEndpoint();
     expect(result).toMatchObject({ success: false, reason: "COULD_NOT_CONNECT" });
+  });
+
+  it("works for two bots of one provider, next to an unlinked login channel", async () => {
+    const create = async (path: string, body: Record<string, unknown>) =>
+      record((await s.api.post(`/_sandbox/${path}`, body)).json);
+    const { providerId } = await create("providers", { name: "Shop" });
+    const orders = await create("channels", { providerId, name: "Orders" });
+    const support = await create("channels", { providerId, name: "Support" });
+    await create("login-channels", { providerId });
+    const userId = text((await create("users", { channelId: orders["channelId"] }))["userId"]);
+    const [ordersBot, supportBot] = [orders, support].map(
+      (channel) => new Client({ channelAccessToken: text(channel["channelAccessToken"]) }),
+    );
+    if (ordersBot === undefined || supportBot === undefined) throw new Error("expected two bots");
+
+    expect((await ordersBot.getBotInfo()).userId).toBe(orders["botUserId"]);
+    expect((await ordersBot.getProfile(userId)).userId).toBe(userId);
+    await ordersBot.pushMessage(userId, { type: "text", text: "from orders" });
+
+    // Not a friend yet: the SDK sees a 200 for the push and a 404 for the profile.
+    await supportBot.pushMessage(userId, { type: "text", text: "lost" });
+    await expect(supportBot.getProfile(userId)).rejects.toMatchObject({ statusCode: 404 });
+
+    const { replyToken } = record(
+      (
+        await s.api.post("/_sandbox/events", {
+          channelId: support["channelId"],
+          userId,
+          type: "follow",
+        })
+      ).json,
+    );
+    await supportBot.replyMessage(text(replyToken), { type: "text", text: "welcome" });
+    await supportBot.pushMessage(userId, { type: "text", text: "from support" });
+    expect((await supportBot.getProfile(userId)).userId).toBe(userId);
+
+    const { messages } = record(
+      (await s.api.get(`/_sandbox/messages?direction=outbound&userId=${userId}`)).json,
+    );
+    expect(list(messages).map((m) => [m["channelId"], record(m["message"])["text"]])).toEqual([
+      [orders["channelId"], "from orders"],
+      [support["channelId"], "welcome"],
+      [support["channelId"], "from support"],
+    ]);
   });
 });
