@@ -115,8 +115,9 @@ separate chunk that only sandbox mode imports, so live mode never loads it.
   Without `redirectUri`, it reloads the current page, where LINE opens the LIFF
   app's endpoint URL.
 - To choose the user, `login()` calls `onSelectUser(users)` if you pass it.
-  Otherwise, it picks `defaultUserId`, or the first user. `channelId` and
-  `loginChannelId` limit the choice to the users of that channel's provider.
+  Otherwise, it keeps the signed-in user, or picks `defaultUserId` or the first
+  user. `channelId` and `loginChannelId` limit the choice to the users of that
+  channel's provider.
 - `getProfile()` calls the sandbox's `/v2/profile`, and `sendMessages()` posts
   text messages as events to `/_sandbox/events`. `sendMessages()` needs
   `channelId`.

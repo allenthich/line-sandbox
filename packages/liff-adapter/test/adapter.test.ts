@@ -9,6 +9,7 @@ import {
   type LiveLiff,
   type SessionStore,
 } from "../src/index.ts";
+import { defaultEnvironment } from "../src/sandbox.ts";
 
 const memoryStorage = (): SessionStore & { readonly items: Map<string, string> } => {
   const items = new Map<string, string>();
@@ -318,14 +319,14 @@ describe("sandbox mode", () => {
     expect(next.navigated).toEqual([]);
   });
 
-  it("goes to redirectUri on login, and signs in again when already signed in", async () => {
+  it("goes to redirectUri on login, and keeps the user who is already signed in", async () => {
     const page = browser(
-      `http://localhost:5173/shop?sandbox_token=${encodeURIComponent(alice.accessToken)}`,
+      `http://localhost:5173/shop?sandbox_token=${encodeURIComponent(bob.accessToken)}`,
     );
     const client = createLiffAdapter({
       liffId: "l",
       sandboxUrl: sandbox.url,
-      defaultUserId: bob.userId,
+      defaultUserId: alice.userId,
       environment: page.environment,
     });
     await client.init();
@@ -344,7 +345,22 @@ describe("sandbox mode", () => {
     const nobody = createLiffAdapter({ ...options, onSelectUser: () => undefined });
     await nobody.init();
     await expect(nobody.login()).rejects.toThrow(/No sandbox user/);
+    await expect(nobody.login({ redirectUri: "http://[bad" })).rejects.toThrow(TypeError);
     expect(page.navigated).toEqual([]);
+    expect(page.storage.items.size).toBe(0);
+  });
+
+  it("loads the page even when only the fragment differs", () => {
+    const assign = vi.fn();
+    const reload = vi.fn();
+    vi.stubGlobal("location", { href: "http://localhost/shop?item=1#top", assign, reload });
+    const { navigate } = defaultEnvironment();
+    navigate("http://localhost/shop?item=2#top");
+    navigate("http://localhost/shop?item=1");
+    expect(reload).not.toHaveBeenCalled();
+    navigate("http://localhost/shop?item=1#top");
+    expect(assign).toHaveBeenCalledTimes(3);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("sends text messages as simulated user events", async () => {

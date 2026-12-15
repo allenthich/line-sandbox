@@ -25,11 +25,22 @@ import {
 export { mountPersonaSwitcher, type PersonaSwitcherOptions } from "./persona-switcher.ts";
 export { LiffSandboxError, TOKEN_KEY, TOKEN_PARAM, USER_ID_KEY, USER_ID_PARAM } from "./shared.ts";
 
+const withoutHash = (url: string) => url.split("#", 1)[0];
+
+/** `assign()` only scrolls when the URLs differ by at most a fragment; this always loads a page. */
+const navigate = (url: string) => {
+  const { location } = globalThis;
+  if (location === undefined) return;
+  const onlyScrolls = url.includes("#") && withoutHash(url) === withoutHash(location.href);
+  location.assign(url);
+  if (onlyScrolls) location.reload();
+};
+
 export const defaultEnvironment = (): LiffEnvironment => ({
   fetch: (input, init) => globalThis.fetch(input, init),
   location: globalThis.location ?? { href: "http://localhost/" },
   replaceUrl: (url) => globalThis.history?.replaceState(globalThis.history.state, "", url),
-  navigate: (url) => globalThis.location?.assign(url),
+  navigate,
   storage: sessionStorageOf(globalThis),
   open: (url, target) => {
     globalThis.open?.(url, target);
@@ -193,6 +204,9 @@ export const createSandboxClient = (
     if (options.onSelectUser !== undefined) {
       return options.onSelectUser(users);
     }
+    // Signing in again keeps the user, as a LINE session does.
+    const current = users.find((user) => user.userId === profile?.userId);
+    if (current !== undefined) return current;
     return options.defaultUserId === undefined
       ? users[0]
       : users.find((user) => user.userId === options.defaultUserId);
@@ -219,8 +233,8 @@ export const createSandboxClient = (
    * load to continue. The token goes in the URL, as storage is per origin and can be blocked.
    */
   const login = async (loginOptions?: LiffLoginOptions) => {
+    const url = new URL(loginOptions?.redirectUri || env.location.href, env.location.href);
     const user = await signIn();
-    const url = new URL(loginOptions?.redirectUri ?? env.location.href, env.location.href);
     url.searchParams.set(TOKEN_PARAM, user.accessToken);
     url.searchParams.set(USER_ID_PARAM, user.userId);
     env.navigate(url.toString());
