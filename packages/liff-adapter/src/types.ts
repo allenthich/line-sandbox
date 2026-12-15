@@ -31,6 +31,7 @@ export interface LiffMessage {
 }
 
 export interface LiffLoginOptions {
+  /** Where the page goes after signing in. Sandbox: defaults to the current page. */
   readonly redirectUri?: string | undefined;
 }
 
@@ -102,6 +103,8 @@ export interface LiffEnvironment {
   readonly fetch: typeof globalThis.fetch;
   readonly location: { readonly href: string };
   readonly replaceUrl: (url: string) => void;
+  /** Loads `url` in this page, as `login()` does. */
+  readonly navigate: (url: string) => void;
   readonly storage: SessionStore | undefined;
   readonly open: (url: string, target: string) => void;
   readonly close: () => void;
@@ -151,6 +154,8 @@ export interface LiffAdapterOptions {
   readonly liveLiff?: LiveLiff | (() => Promise<LiveLiff>) | undefined;
   /** Sandbox: the messaging channel for `sendMessages` and user lookup. */
   readonly channelId?: string | undefined;
+  /** Sandbox: the LINE Login channel of the LIFF app; picks users and tokens for it. */
+  readonly loginChannelId?: string | undefined;
   /** Sandbox: the user `login()` picks when no token is present. */
   readonly defaultUserId?: string | undefined;
   /** Sandbox: choose the user `login()` signs in as (a persona picker). */

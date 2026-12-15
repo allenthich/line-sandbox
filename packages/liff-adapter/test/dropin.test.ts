@@ -164,6 +164,32 @@ describe("drop-in default liff export", () => {
       expect(messages.messages.map((m) => m.message.text)).toContain("hello from drop-in");
     });
 
+    it("passes loginChannelId from configureLiff to the adapter", async () => {
+      const post = async (path: string, body: unknown) =>
+        (
+          await fetch(`${sandbox.url}${path}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          })
+        ).json();
+      const { providerId } = (await (
+        await fetch(`${sandbox.url}/_sandbox/channels/${channelId}`)
+      ).json()) as { providerId: string };
+      const { loginChannelId } = (await post("/_sandbox/login-channels", { providerId })) as {
+        loginChannelId: string;
+      };
+      configureLiff({
+        sandboxUrl: sandbox.url,
+        loginChannelId,
+        environment: browser("http://localhost:5173/apply"),
+      });
+
+      await liff.init({ liffId, withLoginOnExternalBrowser: true });
+      expect(liff.getDecodedIDToken()).toMatchObject({ sub: userId, aud: loginChannelId });
+      expect(liff.getAccessToken()).not.toBe(accessToken);
+    });
+
     it("refuses sandbox mode on a non-local host without allowNonLocalhost", async () => {
       configureLiff({
         sandboxUrl: sandbox.url,

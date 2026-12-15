@@ -32,6 +32,7 @@ import { configureLiff } from "@line-sandbox/liff";
 configureLiff({
   sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL, // leave unset in production
   channelId: import.meta.env.VITE_LINE_SANDBOX_CHANNEL_ID, // optional, for sendMessages
+  loginChannelId: import.meta.env.VITE_LINE_SANDBOX_LOGIN_CHANNEL_ID, // optional, see below
 });
 ```
 
@@ -44,13 +45,36 @@ Then replace `import liff from "@line/liff"` with
 import liff from "@line-sandbox/liff";
 
 await liff.init({ liffId: "<your LIFF ID>" });
-if (!liff.isLoggedIn()) await liff.login();
-const profile = await liff.getProfile();
+if (!liff.isLoggedIn()) {
+  liff.login(); // Leaves the page; the next load is signed in.
+} else {
+  const profile = await liff.getProfile();
+}
 ```
 
 To avoid swapping imports across files in a Vite app, keep `configureLiff()` in
 your entry point and alias `@line/liff` to `@line-sandbox/liff` in
 `vite.config.ts` only when `VITE_LINE_SANDBOX_URL` is set.
+
+## Choose the LINE Login channel
+
+Set `loginChannelId` to the ID of the LINE Login channel that owns your LIFF app
+when its provider has several LINE Login channels. A sandbox user has one access
+token for each of them. Unless `loginChannelId` names the LINE Login channel, or
+`channelId` names a bot that links to it, `login()` can't tell which token to
+use and throws this error:
+
+```none
+These sandbox users have no token for a single LINE Login channel. Set loginChannelId to your LIFF app's LINE Login channel ID.
+```
+
+Also set it when you serve several LIFF apps from one origin, such as
+`http://localhost:5173`. The apps share `sessionStorage`, so one app can find
+the other app's token. With `loginChannelId`, the adapter discards that token
+and throws an error that names both channels. Reload the page to sign in again.
+
+If your channel comes from **+ New Channel** in the simulator, you can leave
+`loginChannelId` unset. Live mode ignores it.
 
 ## Create an explicit instance
 
@@ -86,9 +110,14 @@ separate chunk that only sandbox mode imports, so live mode never loads it.
 - The simulator opens LIFF links with `?sandbox_token=…&sandbox_user_id=…`. The
   adapter verifies the token with `/oauth2/v2.1/verify`, keeps it in
   `sessionStorage`, and removes it from the address bar.
-- Without a token, `login()` calls `onSelectUser(users)` if you pass it.
-  Otherwise, it picks `defaultUserId`, or the first user (of `channelId`, when
-  set).
+- `login()` leaves the page, as on LINE, even if a user is signed in. It loads
+  `redirectUri` with the user's `sandbox_token`, and `init()` then signs in.
+  Without `redirectUri`, it reloads the current page, where LINE opens the LIFF
+  app's endpoint URL.
+- To choose the user, `login()` calls `onSelectUser(users)` if you pass it.
+  Otherwise, it keeps the signed-in user, or picks `defaultUserId` or the first
+  user. `channelId` and `loginChannelId` limit the choice to the users of that
+  channel's provider.
 - `getProfile()` calls the sandbox's `/v2/profile`, and `sendMessages()` posts
   text messages as events to `/_sandbox/events`. `sendMessages()` needs
   `channelId`.
@@ -97,9 +126,11 @@ separate chunk that only sandbox mode imports, so live mode never loads it.
 
 ## Switch virtual users
 
-`mountPersonaSwitcher({ sandboxUrl, channelId })` from
+`mountPersonaSwitcher({ sandboxUrl, channelId, loginChannelId })` from
 `@line-sandbox/liff/sandbox` adds a floating user picker to a development page.
-Picking a user reloads the page with that user's `sandbox_token`.
+Picking a user reloads the page with that user's `sandbox_token`. Pass the same
+`loginChannelId` as you pass to the adapter. If the picker is empty, its tooltip
+says why.
 
 ## License
 

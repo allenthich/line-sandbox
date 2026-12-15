@@ -35,24 +35,45 @@ These steps use the defaults and take you from an empty sandbox to a bot reply.
    webhook URL. With Docker, the sandbox reaches a bot on your machine at
    `http://host.docker.internal:<port>/webhook`.
 
-   A sandbox channel combines a Messaging API channel and a LINE Login channel,
-   so one channel serves both your bot and your LIFF app.
+   This creates a Messaging API channel for your bot and a linked LINE Login
+   channel for your LIFF app, in a provider of their own. To share users between
+   several channels, see
+   [Group channels under a provider](#group-channels-under-a-provider).
 
-1. Copy the channel's secret and access token from the simulator into your bot's
-   configuration, and point the bot at the sandbox. See
-   [Connect a bot](#connect-a-bot).
+1. Copy the **Channel secret** and the **Messaging API token** from the
+   simulator into your bot's configuration, and point the bot at the sandbox.
+   See [Connect a bot](#connect-a-bot).
 
 1. Select **+ New User**, and then send a message as that user. The bot's reply
    appears in the chat.
 
-![The simulator showing a channel's credentials and webhook URL beside a chat in which the bot replies to the user's messages](docs/simulator.png)
+![The simulator showing a provider with two Messaging API channels and a LINE Login channel, the selected channel's credentials, and the provider's users, beside a chat in which the bot replies to the user's messages](docs/simulator.png)
 
 In the simulator, you can also do the following:
 
-- Send follow and unfollow events, images, and postbacks.
+- Send images and postbacks, and follow or unfollow each of a provider's bots.
 - Click Flex and template buttons in your bot's replies.
 - Tap the active rich menu.
 - Read every webhook delivery.
+
+## Group channels under a provider
+
+As on LINE, a provider owns Messaging API channels, LINE Login channels, and
+users:
+
+- A user has one `userId` on every channel of a provider, and a different one
+  under another provider.
+- A user is a friend of each Messaging API channel separately.
+- A LIFF app belongs to a LINE Login channel, and each LINE Login channel issues
+  its own access token for the user.
+
+**+ New Channel** and `POST /_sandbox/channels` without a `providerId` create
+the provider for you. To put several channels under one provider, select
+**+ New Provider**, and then add channels with **+ Messaging channel** and
+**+ Login channel**. Channels and users can't move to another provider.
+
+For a script that does the same, see
+[Seed a provider with several channels](#seed-a-provider-with-several-channels).
 
 ## Connect a bot
 
@@ -94,16 +115,19 @@ import { configureLiff } from "@line-sandbox/liff";
 configureLiff({ sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL });
 ```
 
+If the provider has several LINE Login channels, also set `loginChannelId`.
 For installation, setup, sandbox-mode behavior, and options, see the
 [`@line-sandbox/liff` README](packages/liff-adapter/README.md).
 
 ## Switch to real LINE
 
 Your app uses the sandbox only while it points at the sandbox. To switch to real
-LINE, remove the sandbox settings and use your LINE channels in their place. On
-LINE, the Messaging API channel and the LINE Login channel are two separate
-channels:
+LINE, remove the sandbox settings and use your LINE channels in their place:
 
+- **Provider**: Create the Messaging API channel and the LINE Login channel
+  under the same provider. Under different providers, the `userId` that your
+  LIFF app reads never matches the one that your bot receives, and LINE doesn't
+  let you move a channel afterward.
 - **Bot**: Unset the base URL variables, or skip the `@line/bot-sdk` v7
   override, and use your Messaging API channel's secret and access token.
 - **LIFF app**: Leave `sandboxUrl` unset, and use your LINE Login channel's LIFF
@@ -111,7 +135,9 @@ channels:
 - **Webhook**: Set your bot's webhook URL in the LINE Developers Console.
 
 Channels, users, rich menus, and LIFF apps that you create in the sandbox exist
-only in the sandbox.
+only in the sandbox. The secrets and tokens that it generates start with `sb_`.
+If you find an `sb_` value in a production configuration, it's a leftover from
+the sandbox and LINE rejects it.
 
 ## Seed data from scripts and tests
 
@@ -147,6 +173,40 @@ with `liffEndpointUrl` when you create the channel. The sandbox registers the
 LIFF app under that exact ID. A `liffId` that already exists returns a 409 and
 creates no channel.
 
+If your application requires a channel secret of 32 hexadecimal digits, pass
+your own `channelSecret`. Generated secrets have an `sb_secret_` prefix.
+
+### Seed a provider with several channels
+
+Create the provider first, and pass its `providerId` to the channels. Each
+request then creates one channel, and `linkedChannelId` links a LINE Login
+channel to a bot:
+
+```shell
+# A provider with two bots, and a LINE Login channel linked to the first bot.
+curl -s localhost:4568/_sandbox/providers -H 'content-type: application/json' \
+  -d '{"providerId": "shop", "name": "Shop"}'
+curl -s localhost:4568/_sandbox/channels -H 'content-type: application/json' \
+  -d '{"providerId": "shop", "channelId": "1000000001", "name": "Orders bot"}'
+curl -s localhost:4568/_sandbox/channels -H 'content-type: application/json' \
+  -d '{"providerId": "shop", "channelId": "1000000002", "name": "Support bot"}'
+curl -s localhost:4568/_sandbox/login-channels -H 'content-type: application/json' -d '{
+  "providerId": "shop", "loginChannelId": "2000000001", "name": "Shop login",
+  "linkedChannelId": "1000000001", "liffEndpointUrl": "http://localhost:5173/liff"
+}'
+# A user who is a friend of the first bot, and then adds the second one.
+curl -s localhost:4568/_sandbox/users -H 'content-type: application/json' \
+  -d '{"channelId": "1000000001", "displayName": "Alice"}'
+curl -s localhost:4568/_sandbox/events -H 'content-type: application/json' \
+  -d '{"channelId": "1000000002", "userId": "<userId>", "type": "follow"}'
+```
+
+A user's `followedChannelIds` lists the bots that the user is a friend of, and
+`loginTokens` lists the user's access token for each LINE Login channel. The
+single `accessToken` is `null` when the provider has several LINE Login channels
+and your request doesn't name one. To name one, add `?loginChannelId=` to
+`GET /_sandbox/users`.
+
 ## Configure the server
 
 The defaults suit local use. The server reads these environment variables:
@@ -176,6 +236,19 @@ On a shared host, restrict access at the network layer:
 - If browsers must reach it, as a LIFF app does, allow only your team's
   addresses in front of the sandbox.
 
+### Upgrade from v0.1.0
+
+The server upgrades a v0.1.0 database in place when it starts. Each channel gets
+a provider of its own, and your IDs, secrets, tokens, users, and messages stay
+the same. You can't open an upgraded database with v0.1.0 again, so stop the
+sandbox and copy a volume that you need first:
+
+```shell
+docker compose down
+docker volume ls # Find the full name of the line_sandbox_data volume.
+docker run --rm -v <volume>:/from -v line_sandbox_backup:/to alpine cp -a /from/. /to
+```
+
 ## Emulated LINE APIs
 
 - **Messaging API** (`Authorization: Bearer <channelAccessToken>`): Reply, push,
@@ -183,11 +256,14 @@ On a shared host, restrict access at the network layer:
   get, set, and test, rich menus (images, default and per-user links, and bulk
   link and unlink), and upload audience groups.
 - **LINE Login** (no bot token): `GET /oauth2/v2.1/verify?access_token=` and
-  `GET /v2/profile` with a virtual user's `accessToken`. The `client_id` is the
-  channel's `loginChannelId`.
+  `GET /v2/profile` with a virtual user's access token. The `client_id` is the
+  LINE Login channel that issued the token.
 - **LIFF server API** (`Authorization: Bearer <loginChannelAccessToken>`, the
   LINE Login channel's token): `/liff/v1/apps` create, read, update, and delete.
   As on LINE, the Messaging API token gets a 401 here.
+
+When a token is for another API, the response is LINE's error, and the sandbox's
+log says which kind of token your app sent.
 
 ### Behavior that matches LINE
 
@@ -203,16 +279,28 @@ The sandbox follows LINE on purpose in these cases, so bugs surface locally:
   `x-line-accepted-request-id`.
 - Webhook deliveries don't follow redirects; a 3xx is a failed delivery.
 - Rich menu images are at most 1 MiB, and request bodies over 15 MiB get a 413.
-- Unknown recipients get a 400, and unknown or missing tokens get LINE's 401
-  message.
+- A push or multicast to a user of another provider, or to an unknown user, gets
+  a 400. Unknown or missing tokens get LINE's 401 message.
+- A push or multicast to a user who isn't a friend of the bot returns 200, but
+  the user doesn't receive it. A push still arrives if the user messaged the bot
+  in the last 7 days and hasn't blocked it. The sandbox's log names each message
+  that it doesn't deliver.
+- Broadcasts reach only friends.
+- The profile of a user who blocked the bot, or who never added or messaged it,
+  returns 404.
 - Bulk rich menu link and unlink take 1 to 500 user IDs and reject the whole
-  request on any error. They skip well-formed user IDs that aren't users of the
-  channel.
+  request on any error. A rich menu link skips well-formed user IDs that aren't
+  friends of the bot.
 
 The sandbox differs from LINE in these cases:
 
 - LINE applies a bulk rich menu link or unlink in the background, typically
   within a few seconds. The sandbox applies it before it responds.
+- In the sandbox, a Messaging API channel links to at most one LINE Login
+  channel. LINE documents only the other direction: a LINE Login channel links
+  to at most one bot. You can still add LINE Login channels without a link.
+- The sandbox accepts messages from a user who blocked the bot, and the user
+  stays blocked. In the LINE app, the user unblocks the bot first.
 - The sandbox doesn't emulate narrowcast, insights, groups and rooms, signed ID
   tokens, or the Channel Access Token API.
 

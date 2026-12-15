@@ -23,10 +23,17 @@ See [README.md](/README.md).
 ## Terminology
 
 - **you** = the agent reading this file.
-- **channel** = a virtual Messaging API channel; it owns a paired LINE Login
-  channel (`loginChannelId`), its LIFF apps, rich menus, and audience groups.
-- **virtual user** = a sandbox LINE user bound to one channel, with its own
-  access token.
+- **provider** = the owner of channels, login channels, and virtual users.
+  Nothing moves between providers.
+- **channel** = a virtual Messaging API channel; it owns its messages, rich
+  menus, webhooks, and audience groups.
+- **login channel** = a virtual LINE Login channel; it owns LIFF apps and issues
+  user access tokens. It links to at most one channel, and a channel to at most
+  one login channel.
+- **virtual user** = a sandbox LINE user of one provider, with one `userId` on
+  all its channels and one access token per login channel.
+- **friend** = a virtual user who follows a channel and hasn't blocked it.
+  Friendship is per channel.
 - **control API** = the unauthenticated `/_sandbox/*` routes for seeding and
   inspection.
 - **live / sandbox mode** = the adapter delegating to `@line/liff` / to this
@@ -49,7 +56,9 @@ See [README.md](/README.md).
    `http(s)` URLs.
 5. **Changing the schema in place.** The database persists in a Docker volume.
    Append a migration to `MIGRATIONS` in `packages/server/src/store.ts`; never
-   edit a shipped one.
+   edit a shipped one. Migrations run with foreign keys off, because dropping a
+   parent table otherwise deletes every child row without an error. Cover each
+   one with a test that compares the rows before and after.
 6. **Adding client data.** This repository names no company, client, or product
    that uses it, not in code, tests, fixtures, or docs.
 7. **Killing processes by pattern.** Never run `pkill -f`, `pgrep | kill`, or

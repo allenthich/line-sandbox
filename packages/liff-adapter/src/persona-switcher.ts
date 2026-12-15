@@ -1,15 +1,20 @@
 import {
+  hasAccessToken,
   isRecord,
+  NO_ACCESS_TOKEN,
   sessionStorageOf,
   TOKEN_KEY,
   TOKEN_PARAM,
   USER_ID_KEY,
   USER_ID_PARAM,
+  usersPath,
 } from "./shared.ts";
 
 export interface PersonaSwitcherOptions {
   readonly sandboxUrl: string;
   readonly channelId?: string | undefined;
+  /** Sandbox: the LINE Login channel of the LIFF app; picks users and tokens for it. */
+  readonly loginChannelId?: string | undefined;
   readonly document?: Document | undefined;
 }
 
@@ -19,16 +24,17 @@ interface Persona {
   readonly accessToken: string;
 }
 
-const toPersonas = (value: unknown): ReadonlyArray<Persona> => {
+const usersOf = (value: unknown): ReadonlyArray<Record<string, unknown>> => {
   const users: unknown = isRecord(value) ? value["users"] : [];
-  return Array.isArray(users)
-    ? users.filter(isRecord).map((user) => ({
-        userId: String(user["userId"]),
-        displayName: String(user["displayName"]),
-        accessToken: String(user["accessToken"]),
-      }))
-    : [];
+  return Array.isArray(users) ? users.filter(isRecord) : [];
 };
+
+const toPersonas = (users: ReadonlyArray<Record<string, unknown>>): ReadonlyArray<Persona> =>
+  users.filter(hasAccessToken).map((user) => ({
+    userId: String(user["userId"]),
+    displayName: String(user["displayName"]),
+    accessToken: user.accessToken,
+  }));
 
 /**
  * A floating pill for dev browsers that switches the virtual user: it reloads the page
@@ -67,6 +73,12 @@ export const mountPersonaSwitcher = (options: PersonaSwitcherOptions): (() => vo
   pill.append("👤 ", select);
   doc.body.append(pill);
 
+  // The select covers most of the pill, and its tooltip wins there.
+  const explain = (problem: string) => {
+    pill.title = problem;
+    select.title = problem;
+  };
+
   let personas: ReadonlyArray<Persona> = [];
   select.addEventListener("change", () => {
     const persona = personas.find((candidate) => candidate.userId === select.value);
@@ -79,13 +91,13 @@ export const mountPersonaSwitcher = (options: PersonaSwitcherOptions): (() => vo
     view.location.assign(url.toString());
   });
 
-  const query =
-    options.channelId === undefined ? "" : `?channelId=${encodeURIComponent(options.channelId)}`;
   void view
-    .fetch(`${baseUrl}/_sandbox/users${query}`)
+    .fetch(`${baseUrl}${usersPath(options)}`)
     .then((response) => response.json())
     .then((body: unknown) => {
-      personas = toPersonas(body);
+      const users = usersOf(body);
+      personas = toPersonas(users);
+      if (users.length > 0 && personas.length === 0) explain(NO_ACCESS_TOKEN);
       const placeholder = doc.createElement("option");
       placeholder.textContent = "Choose user…";
       placeholder.value = "";
@@ -104,7 +116,7 @@ export const mountPersonaSwitcher = (options: PersonaSwitcherOptions): (() => vo
     })
     .catch(() => {
       select.replaceChildren();
-      pill.title = `line-sandbox is not reachable at ${baseUrl}`;
+      explain(`line-sandbox is not reachable at ${baseUrl}`);
     });
 
   return () => pill.remove();

@@ -4,27 +4,43 @@ import type {
   LiffContext,
   LiffDecodedIdToken,
   LiffEnvironment,
+  LiffLoginOptions,
   LiffProfile,
   SandboxUser,
 } from "./types.ts";
 import {
+  hasAccessToken,
   isRecord,
   LiffSandboxError,
+  NO_ACCESS_TOKEN,
   sessionStorageOf,
   TOKEN_KEY,
   TOKEN_PARAM,
   USER_ID_KEY,
   USER_ID_PARAM,
+  usersPath,
 } from "./shared.ts";
 
 // The `@line-sandbox/liff/sandbox` entry point; `createLiffAdapter` loads it only in sandbox mode.
 export { mountPersonaSwitcher, type PersonaSwitcherOptions } from "./persona-switcher.ts";
 export { LiffSandboxError, TOKEN_KEY, TOKEN_PARAM, USER_ID_KEY, USER_ID_PARAM } from "./shared.ts";
 
+const withoutHash = (url: string) => url.split("#", 1)[0];
+
+/** `assign()` only scrolls when the URLs differ by at most a fragment; this always loads a page. */
+const navigate = (url: string) => {
+  const { location } = globalThis;
+  if (location === undefined) return;
+  const onlyScrolls = url.includes("#") && withoutHash(url) === withoutHash(location.href);
+  location.assign(url);
+  if (onlyScrolls) location.reload();
+};
+
 export const defaultEnvironment = (): LiffEnvironment => ({
   fetch: (input, init) => globalThis.fetch(input, init),
   location: globalThis.location ?? { href: "http://localhost/" },
   replaceUrl: (url) => globalThis.history?.replaceState(globalThis.history.state, "", url),
+  navigate,
   storage: sessionStorageOf(globalThis),
   open: (url, target) => {
     globalThis.open?.(url, target);
@@ -63,12 +79,16 @@ const toUsers = (value: unknown): ReadonlyArray<SandboxUser> => {
   if (!Array.isArray(users)) {
     throw new LiffSandboxError("The sandbox returned an invalid user list");
   }
-  return users.filter(isRecord).map((user) => ({
+  const usable = users.filter(isRecord).filter(hasAccessToken);
+  if (users.length > 0 && usable.length === 0) {
+    throw new LiffSandboxError(NO_ACCESS_TOKEN);
+  }
+  return usable.map((user) => ({
     userId: String(user["userId"]),
     displayName: String(user["displayName"]),
     pictureUrl: optionalString(user["pictureUrl"]) ?? null,
     statusMessage: optionalString(user["statusMessage"]) ?? null,
-    accessToken: String(user["accessToken"]),
+    accessToken: user.accessToken,
     channelId: optionalString(user["channelId"]) ?? null,
     loginChannelId: optionalString(user["loginChannelId"]) ?? null,
   }));
@@ -80,6 +100,8 @@ export const createSandboxClient = (
 ) => {
   const env: LiffEnvironment = { ...defaultEnvironment(), ...options.environment };
   const baseUrl = options.sandboxUrl.replace(/\/+$/, "");
+  // An unset variable in a .env file arrives as "".
+  const loginChannelId = options.loginChannelId === "" ? undefined : options.loginChannelId;
   let token: string | null = null;
   let profile: LiffProfile | null = null;
   let clientId: string | null = null;
@@ -140,6 +162,15 @@ export const createSandboxClient = (
       forget();
       throw error;
     }
+    // Outside the try block, whose catch would keep the stored token. LIFF apps on one origin
+    // share sessionStorage, so the token may come from another app's login channel.
+    if (loginChannelId !== undefined && clientId !== loginChannelId) {
+      const issuer = clientId;
+      clear();
+      throw new LiffSandboxError(
+        `The sandbox access token was issued by LINE Login channel ${issuer}, but the adapter is configured for ${loginChannelId}. Reload to sign in again.`,
+      );
+    }
     token = accessToken;
     issuedAt = Math.floor(Date.now() / 1000);
     env.storage?.setItem(TOKEN_KEY, accessToken);
@@ -167,12 +198,15 @@ export const createSandboxClient = (
   };
 
   const selectUser = async () => {
-    const query =
-      options.channelId === undefined ? "" : `?channelId=${encodeURIComponent(options.channelId)}`;
-    const users = toUsers(await request(`/_sandbox/users${query}`));
+    const users = toUsers(
+      await request(usersPath({ channelId: options.channelId, loginChannelId })),
+    );
     if (options.onSelectUser !== undefined) {
       return options.onSelectUser(users);
     }
+    // Signing in again keeps the user, as a LINE session does.
+    const current = users.find((user) => user.userId === profile?.userId);
+    if (current !== undefined) return current;
     return options.defaultUserId === undefined
       ? users[0]
       : users.find((user) => user.userId === options.defaultUserId);
@@ -185,13 +219,25 @@ export const createSandboxClient = (
     return token;
   };
 
-  const login = async () => {
-    if (token !== null) return;
+  const signIn = async () => {
     const user = await selectUser();
     if (user === undefined) {
       throw new LiffSandboxError("No sandbox user was selected to log in as");
     }
     await activate(user.accessToken);
+    return user;
+  };
+
+  /**
+   * Like `@line/liff`, always leaves the page, even when signed in: apps rely on the next page
+   * load to continue. The token goes in the URL, as storage is per origin and can be blocked.
+   */
+  const login = async (loginOptions?: LiffLoginOptions) => {
+    const url = new URL(loginOptions?.redirectUri || env.location.href, env.location.href);
+    const user = await signIn();
+    url.searchParams.set(TOKEN_PARAM, user.accessToken);
+    url.searchParams.set(USER_ID_PARAM, user.userId);
+    env.navigate(url.toString());
   };
 
   const client: LiffClient = {
@@ -201,7 +247,7 @@ export const createSandboxClient = (
       if (existing !== null) {
         await activate(existing);
       } else if (options.withLoginOnExternalBrowser === true) {
-        await login();
+        await signIn();
       }
     },
     isLoggedIn: () => token !== null,

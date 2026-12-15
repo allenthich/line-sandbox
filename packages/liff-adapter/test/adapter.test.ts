@@ -9,6 +9,7 @@ import {
   type LiveLiff,
   type SessionStore,
 } from "../src/index.ts";
+import { defaultEnvironment } from "../src/sandbox.ts";
 
 const memoryStorage = (): SessionStore & { readonly items: Map<string, string> } => {
   const items = new Map<string, string>();
@@ -23,15 +24,17 @@ const memoryStorage = (): SessionStore & { readonly items: Map<string, string> }
 const browser = (href: string) => {
   const storage = memoryStorage();
   const replaced: Array<string> = [];
+  const navigated: Array<string> = [];
   const opened: Array<[string, string]> = [];
   const environment: Partial<LiffEnvironment> = {
     location: { href },
     storage,
     replaceUrl: (url) => void replaced.push(url),
+    navigate: (url) => void navigated.push(url),
     open: (url, target) => void opened.push([url, target]),
     language: "en-US",
   };
-  return { environment, storage, replaced, opened };
+  return { environment, storage, replaced, navigated, opened };
 };
 
 afterEach(() => {
@@ -82,7 +85,12 @@ describe("live mode", () => {
       sendMessages: record("sendMessages", Promise.resolve()),
       getContext: record("getContext", { type: "utou", liffId: "live-liff" }),
     };
-    const client = createLiffAdapter({ liffId: "live-liff", sandboxUrl: "", liveLiff });
+    const client = createLiffAdapter({
+      liffId: "live-liff",
+      sandboxUrl: "",
+      loginChannelId: "1234567890",
+      liveLiff,
+    });
 
     expect(client.mode).toBe("live");
     expect(() => client.isLoggedIn()).toThrow(/init/);
@@ -285,6 +293,76 @@ describe("sandbox mode", () => {
     await expect(nobody.login()).rejects.toThrow(/No sandbox user/);
   });
 
+  it("reloads the page on login, and the next page load is signed in", async () => {
+    const page = browser("http://localhost:5173/shop?item=1#top");
+    const options = { liffId: "l", sandboxUrl: sandbox.url, environment: page.environment };
+    const client = createLiffAdapter(options);
+    await client.init();
+    await client.login();
+    expect(page.navigated).toHaveLength(1);
+    const target = new URL(page.navigated[0] ?? "");
+    expect(`${target.origin}${target.pathname}${target.hash}`).toBe(
+      "http://localhost:5173/shop#top",
+    );
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      item: "1",
+      sandbox_token: alice.accessToken,
+      sandbox_user_id: alice.userId,
+    });
+
+    // No shared storage: the URL alone signs the next page in.
+    const next = browser(target.href);
+    const reloaded = createLiffAdapter({ ...options, environment: next.environment });
+    await reloaded.init();
+    expect(reloaded.isLoggedIn()).toBe(true);
+    expect(next.replaced).toEqual(["http://localhost:5173/shop?item=1#top"]);
+    expect(next.navigated).toEqual([]);
+  });
+
+  it("goes to redirectUri on login, and keeps the user who is already signed in", async () => {
+    const page = browser(
+      `http://localhost:5173/shop?sandbox_token=${encodeURIComponent(bob.accessToken)}`,
+    );
+    const client = createLiffAdapter({
+      liffId: "l",
+      sandboxUrl: sandbox.url,
+      defaultUserId: alice.userId,
+      environment: page.environment,
+    });
+    await client.init();
+    await client.login({ redirectUri: "http://localhost:5173/login?next=cart" });
+    expect(page.navigated).toEqual([
+      `http://localhost:5173/login?next=cart&sandbox_token=${bob.accessToken}&sandbox_user_id=${bob.userId}`,
+    ]);
+    expect(page.storage.items.get(TOKEN_KEY)).toBe(bob.accessToken);
+  });
+
+  it("does not leave the page when init signs in or login fails", async () => {
+    const page = browser("http://localhost:5173/");
+    const options = { liffId: "l", sandboxUrl: sandbox.url, environment: page.environment };
+    await createLiffAdapter({ ...options, withLoginOnExternalBrowser: true }).init();
+    page.storage.items.clear();
+    const nobody = createLiffAdapter({ ...options, onSelectUser: () => undefined });
+    await nobody.init();
+    await expect(nobody.login()).rejects.toThrow(/No sandbox user/);
+    await expect(nobody.login({ redirectUri: "http://[bad" })).rejects.toThrow(TypeError);
+    expect(page.navigated).toEqual([]);
+    expect(page.storage.items.size).toBe(0);
+  });
+
+  it("loads the page even when only the fragment differs", () => {
+    const assign = vi.fn();
+    const reload = vi.fn();
+    vi.stubGlobal("location", { href: "http://localhost/shop?item=1#top", assign, reload });
+    const { navigate } = defaultEnvironment();
+    navigate("http://localhost/shop?item=2#top");
+    navigate("http://localhost/shop?item=1");
+    expect(reload).not.toHaveBeenCalled();
+    navigate("http://localhost/shop?item=1#top");
+    expect(assign).toHaveBeenCalledTimes(3);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it("sends text messages as simulated user events", async () => {
     const client = createLiffAdapter({
       liffId: "l",
@@ -450,5 +528,178 @@ describe("sandbox mode", () => {
     ]);
     expect(closed).toBe(true);
     expect(client.isInClient()).toBe(true);
+  });
+
+  describe("with two login channels in one provider", () => {
+    const NO_TOKEN =
+      "These sandbox users have no token for a single LINE Login channel. Set loginChannelId to your LIFF app's LINE Login channel ID.";
+    let bot: { channelId: string };
+    let linked: { loginChannelId: string };
+    let unlinked: { loginChannelId: string };
+    let carol: { userId: string; tokens: Map<string, string> };
+
+    beforeEach(async () => {
+      await post("/_sandbox/reset", {});
+      const { providerId = "" } = await post("/_sandbox/providers", { name: "Workspace" });
+      const { channelId = "" } = await post("/_sandbox/channels", { providerId, name: "Bot" });
+      bot = { channelId };
+      const first = await post("/_sandbox/login-channels", {
+        providerId,
+        linkedChannelId: channelId,
+      });
+      const second = await post("/_sandbox/login-channels", { providerId });
+      linked = { loginChannelId: first["loginChannelId"] ?? "" };
+      unlinked = { loginChannelId: second["loginChannelId"] ?? "" };
+      const response = await fetch(`${sandbox.url}/_sandbox/users`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ providerId, displayName: "Carol" }),
+      });
+      const user = (await response.json()) as {
+        userId: string;
+        loginTokens: Array<{ loginChannelId: string; accessToken: string }>;
+      };
+      carol = {
+        userId: user.userId,
+        tokens: new Map(user.loginTokens.map((t) => [t.loginChannelId, t.accessToken])),
+      };
+    });
+
+    /** Records the requests, so a test can tell which users and tokens were asked for. */
+    const recordingPage = (href = "http://localhost:5173/") => {
+      const page = browser(href);
+      const requested: Array<string> = [];
+      const environment: Partial<LiffEnvironment> = {
+        ...page.environment,
+        fetch: (input, init) => {
+          requested.push(String(input).slice(sandbox.url.length));
+          return fetch(input, init);
+        },
+      };
+      return { ...page, environment, requested };
+    };
+
+    it("signs in with the token of loginChannelId", async () => {
+      for (const { loginChannelId } of [linked, unlinked]) {
+        const page = recordingPage();
+        const client = createLiffAdapter({
+          liffId: "l",
+          sandboxUrl: sandbox.url,
+          loginChannelId,
+          environment: page.environment,
+        });
+        await client.init();
+        await client.login();
+        expect(page.requested[0]).toBe(`/_sandbox/users?loginChannelId=${loginChannelId}`);
+        expect(client.getAccessToken()).toBe(carol.tokens.get(loginChannelId));
+        expect(client.getDecodedIDToken()).toMatchObject({
+          sub: carol.userId,
+          aud: loginChannelId,
+        });
+      }
+    });
+
+    it("sends channelId and loginChannelId together, and loginChannelId picks the token", async () => {
+      const page = recordingPage();
+      const client = createLiffAdapter({
+        liffId: "l",
+        sandboxUrl: sandbox.url,
+        channelId: bot.channelId,
+        loginChannelId: unlinked.loginChannelId,
+        withLoginOnExternalBrowser: true,
+        environment: page.environment,
+      });
+      await client.init();
+      expect(page.requested[0]).toBe(
+        `/_sandbox/users?channelId=${bot.channelId}&loginChannelId=${unlinked.loginChannelId}`,
+      );
+      expect(client.getAccessToken()).toBe(carol.tokens.get(unlinked.loginChannelId));
+      await client.sendMessages([{ type: "text", text: "from the unlinked LIFF app" }]);
+    });
+
+    it("says to set loginChannelId when no user has a token for one login channel", async () => {
+      const page = recordingPage();
+      const onSelectUser = vi.fn(() => undefined);
+      for (const options of [{}, { defaultUserId: carol.userId }, { onSelectUser }]) {
+        const client = createLiffAdapter({
+          liffId: "l",
+          sandboxUrl: sandbox.url,
+          environment: page.environment,
+          ...options,
+        });
+        await client.init();
+        const failure = client.login();
+        await expect(failure).rejects.toBeInstanceOf(LiffSandboxError);
+        await expect(failure).rejects.toThrow(NO_TOKEN);
+        expect(client.isLoggedIn()).toBe(false);
+      }
+      expect(onSelectUser).not.toHaveBeenCalled();
+      // No token was tried, least of all the string "null".
+      expect(page.requested).toEqual(["/_sandbox/users", "/_sandbox/users", "/_sandbox/users"]);
+      expect(page.storage.items.size).toBe(0);
+    });
+
+    it("offers only the users that have a token", async () => {
+      const { channelId = "" } = await post("/_sandbox/channels", { name: "Other Bot" });
+      await post("/_sandbox/users", { channelId, displayName: "Dave" });
+      const offered: Array<string> = [];
+      const client = createLiffAdapter({
+        liffId: "l",
+        sandboxUrl: sandbox.url,
+        onSelectUser: (users) => {
+          offered.push(...users.map((user) => user.displayName));
+          return users[0];
+        },
+        environment: browser("http://localhost:5173/").environment,
+      });
+      await client.init();
+      await client.login();
+      expect(offered).toEqual(["Dave"]);
+    });
+
+    it("clears and reports a stored token of another login channel", async () => {
+      const token = carol.tokens.get(linked.loginChannelId) ?? "";
+      const page = browser("http://localhost:5173/");
+      page.storage.items.set(TOKEN_KEY, token);
+      page.storage.items.set(USER_ID_KEY, carol.userId);
+      const client = createLiffAdapter({
+        liffId: "l",
+        sandboxUrl: sandbox.url,
+        loginChannelId: unlinked.loginChannelId,
+        environment: page.environment,
+      });
+      const failure = client.init();
+      await expect(failure).rejects.toBeInstanceOf(LiffSandboxError);
+      await expect(failure).rejects.toThrow(
+        `The sandbox access token was issued by LINE Login channel ${linked.loginChannelId}, but the adapter is configured for ${unlinked.loginChannelId}. Reload to sign in again.`,
+      );
+      expect(client.isLoggedIn()).toBe(false);
+      expect(client.getDecodedIDToken()).toBeNull();
+      expect(page.storage.items.size).toBe(0);
+
+      // The reload that the error asks for.
+      const reloaded = createLiffAdapter({
+        liffId: "l",
+        sandboxUrl: sandbox.url,
+        loginChannelId: unlinked.loginChannelId,
+        withLoginOnExternalBrowser: true,
+        environment: page.environment,
+      });
+      await reloaded.init();
+      expect(reloaded.getAccessToken()).toBe(carol.tokens.get(unlinked.loginChannelId));
+    });
+
+    it("treats an empty loginChannelId as unset", async () => {
+      const token = carol.tokens.get(linked.loginChannelId) ?? "";
+      const client = createLiffAdapter({
+        liffId: "l",
+        sandboxUrl: sandbox.url,
+        loginChannelId: "",
+        environment: browser(`http://localhost/?sandbox_token=${encodeURIComponent(token)}`)
+          .environment,
+      });
+      await client.init();
+      expect(client.getAccessToken()).toBe(token);
+    });
   });
 });

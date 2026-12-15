@@ -12,13 +12,15 @@ afterEach(async () => {
   await Promise.all(windows.splice(0).map((window) => window.happyDOM.close()));
 });
 
-const page = (options: { readonly blockStorage?: boolean } = {}) => {
+const page = (
+  options: { readonly blockStorage?: boolean; readonly users?: ReadonlyArray<unknown> } = {},
+) => {
   const window = new Window({ url: "http://localhost:5173/shop?item=1" });
   windows.push(window);
   const requested: Array<string> = [];
   window.fetch = async (input) => {
     requested.push(String(input));
-    return new window.Response(JSON.stringify({ users }));
+    return new window.Response(JSON.stringify({ users: options.users ?? users }));
   };
   const assigned: Array<string> = [];
   vi.spyOn(window.location, "assign").mockImplementation((url) => void assigned.push(String(url)));
@@ -77,5 +79,39 @@ describe("mountPersonaSwitcher", () => {
     expect(p.assigned).toEqual([
       "http://localhost:5173/shop?item=1&sandbox_token=bob-token&sandbox_user_id=U2",
     ]);
+  });
+
+  it("looks users up by login channel, alone or with the Messaging API channel", () => {
+    const p = page();
+    const sandboxUrl = "http://localhost:4568";
+    mountPersonaSwitcher({ sandboxUrl, loginChannelId: "56 78", document: p.document });
+    mountPersonaSwitcher({
+      sandboxUrl,
+      channelId: "12 34",
+      loginChannelId: "56 78",
+      document: p.document,
+    });
+    expect(p.requested).toEqual([
+      "http://localhost:4568/_sandbox/users?loginChannelId=56%2078",
+      "http://localhost:4568/_sandbox/users?channelId=12%2034&loginChannelId=56%2078",
+    ]);
+  });
+
+  it("drops users without a token and explains when none has one", async () => {
+    const tokenless = { userId: "U3", displayName: "Carol", accessToken: null };
+    const some = page({ users: [...users, tokenless] });
+    mountPersonaSwitcher({ sandboxUrl: "http://localhost:4568", document: some.document });
+    await vi.waitFor(() => expect(some.select().options).toHaveLength(3));
+    const pill = (p: typeof some) => p.document.querySelector("[data-line-sandbox]") as HTMLElement;
+    expect(pill(some).title).toBe("");
+
+    const none = page({ users: [tokenless] });
+    mountPersonaSwitcher({ sandboxUrl: "http://localhost:4568", document: none.document });
+    await vi.waitFor(() => expect(none.select().options).toHaveLength(1));
+    const message =
+      "These sandbox users have no token for a single LINE Login channel. Set loginChannelId to your LIFF app's LINE Login channel ID.";
+    expect(pill(none).title).toBe(message);
+    // The select covers most of the pill, so its own tooltip has to say the same.
+    expect(none.select().title).toBe(message);
   });
 });
