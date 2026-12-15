@@ -8,13 +8,16 @@ import type {
   SandboxUser,
 } from "./types.ts";
 import {
+  hasAccessToken,
   isRecord,
   LiffSandboxError,
+  NO_ACCESS_TOKEN,
   sessionStorageOf,
   TOKEN_KEY,
   TOKEN_PARAM,
   USER_ID_KEY,
   USER_ID_PARAM,
+  usersPath,
 } from "./shared.ts";
 
 // The `@line-sandbox/liff/sandbox` entry point; `createLiffAdapter` loads it only in sandbox mode.
@@ -63,12 +66,16 @@ const toUsers = (value: unknown): ReadonlyArray<SandboxUser> => {
   if (!Array.isArray(users)) {
     throw new LiffSandboxError("The sandbox returned an invalid user list");
   }
-  return users.filter(isRecord).map((user) => ({
+  const usable = users.filter(isRecord).filter(hasAccessToken);
+  if (users.length > 0 && usable.length === 0) {
+    throw new LiffSandboxError(NO_ACCESS_TOKEN);
+  }
+  return usable.map((user) => ({
     userId: String(user["userId"]),
     displayName: String(user["displayName"]),
     pictureUrl: optionalString(user["pictureUrl"]) ?? null,
     statusMessage: optionalString(user["statusMessage"]) ?? null,
-    accessToken: String(user["accessToken"]),
+    accessToken: user.accessToken,
     channelId: optionalString(user["channelId"]) ?? null,
     loginChannelId: optionalString(user["loginChannelId"]) ?? null,
   }));
@@ -80,6 +87,8 @@ export const createSandboxClient = (
 ) => {
   const env: LiffEnvironment = { ...defaultEnvironment(), ...options.environment };
   const baseUrl = options.sandboxUrl.replace(/\/+$/, "");
+  // An unset variable in a .env file arrives as "".
+  const loginChannelId = options.loginChannelId === "" ? undefined : options.loginChannelId;
   let token: string | null = null;
   let profile: LiffProfile | null = null;
   let clientId: string | null = null;
@@ -140,6 +149,15 @@ export const createSandboxClient = (
       forget();
       throw error;
     }
+    // Outside the try block, whose catch would keep the stored token. LIFF apps on one origin
+    // share sessionStorage, so the token may come from another app's login channel.
+    if (loginChannelId !== undefined && clientId !== loginChannelId) {
+      const issuer = clientId;
+      clear();
+      throw new LiffSandboxError(
+        `The sandbox access token was issued by LINE Login channel ${issuer}, but the adapter is configured for ${loginChannelId}. Reload to sign in again.`,
+      );
+    }
     token = accessToken;
     issuedAt = Math.floor(Date.now() / 1000);
     env.storage?.setItem(TOKEN_KEY, accessToken);
@@ -167,9 +185,9 @@ export const createSandboxClient = (
   };
 
   const selectUser = async () => {
-    const query =
-      options.channelId === undefined ? "" : `?channelId=${encodeURIComponent(options.channelId)}`;
-    const users = toUsers(await request(`/_sandbox/users${query}`));
+    const users = toUsers(
+      await request(usersPath({ channelId: options.channelId, loginChannelId })),
+    );
     if (options.onSelectUser !== undefined) {
       return options.onSelectUser(users);
     }

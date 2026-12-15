@@ -32,7 +32,7 @@
         background: var(--bg);
         height: 100vh;
         display: grid;
-        grid-template-columns: 320px minmax(0, 1fr);
+        grid-template-columns: 340px minmax(0, 1fr);
       }
       aside {
         border-right: 1px solid var(--border);
@@ -61,9 +61,14 @@
         border-radius: 4px;
         background: var(--green);
       }
-      .notice {
+      .notice,
+      .hint {
         font-size: 11px;
         color: var(--muted);
+        margin: 0 0 6px;
+        overflow-wrap: anywhere;
+      }
+      .notice {
         margin: 24px 0 0;
       }
       h2 {
@@ -117,23 +122,77 @@
         margin: 0;
         padding: 0;
       }
-      ul.list li {
+      ul.list ul.list {
+        margin-left: 12px;
+        padding-left: 4px;
+        border-left: 1px solid var(--border);
+      }
+      .group {
+        margin: 4px 0;
+      }
+      .add {
+        display: grid;
+        justify-items: start;
+        gap: 6px;
+        padding: 4px 8px;
+      }
+      .add form {
+        width: 100%;
+      }
+      button.row {
+        width: 100%;
+        border: none;
+        background: none;
         padding: 6px 8px;
-        border-radius: 6px;
-        cursor: pointer;
+        text-align: left;
         display: flex;
         gap: 8px;
         align-items: center;
+      }
+      button.row:hover {
+        background: var(--bg);
+      }
+      button.row.active {
+        background: #e6f8ee;
+        font-weight: 600;
+      }
+      .name {
+        flex: 1;
+        min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      ul.list li:hover {
-        background: var(--bg);
+      .kind,
+      .badge {
+        flex: none;
+        font-size: 11px;
+        font-weight: 400;
+        color: var(--muted);
       }
-      ul.list li.active {
-        background: #e6f8ee;
-        font-weight: 600;
+      .badge {
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: #fff;
+        padding: 0 7px;
+      }
+      .badge.friend {
+        border-color: var(--green-dark);
+        color: #037a33;
+      }
+      label.check {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        overflow-wrap: anywhere;
+      }
+      label.check input {
+        width: auto;
+        flex: none;
+      }
+      .buttons {
+        display: flex;
+        gap: 6px;
       }
       .avatar {
         width: 24px;
@@ -142,6 +201,11 @@
         background: #cfd8e3;
         flex: none;
         object-fit: cover;
+      }
+      /* A login channel has no chat, so its dot is hollow. */
+      .avatar.login {
+        background: none;
+        border: 2px solid #cfd8e3;
       }
       form.stack,
       .stack {
@@ -158,9 +222,31 @@
         display: grid;
         gap: 6px;
       }
+      .new-provider {
+        text-align: right;
+        font-size: 12px;
+        margin-bottom: 6px;
+      }
+      .new-provider button,
+      .add button.link {
+        font-weight: 600;
+      }
+      .link-select {
+        grid-column: 2 / -1;
+      }
+      .card h3 {
+        font-size: 13px;
+        margin: 0;
+      }
+      .card hr {
+        border: none;
+        border-top: 1px solid var(--border);
+        width: 100%;
+        margin: 0;
+      }
       .kv {
         display: grid;
-        grid-template-columns: 92px minmax(0, 1fr) auto;
+        grid-template-columns: 126px minmax(0, 1fr) auto;
         gap: 6px;
         align-items: center;
       }
@@ -372,23 +458,58 @@
   <body>
     <aside>
       <h1>LINE Sandbox</h1>
-      <h2>Channels <button class="link" id="toggle-channel-form">+ New Channel</button></h2>
+      <h2>
+        Channels
+        <button type="button" class="link" id="toggle-channel-form">+ New Channel</button>
+      </h2>
+      <p class="hint">
+        Creates a bot and a linked LINE Login channel in their own provider. Use New Provider for
+        several channels that share users.
+      </p>
       <form class="stack" id="channel-form" hidden>
-        <input name="name" placeholder="Bot name" />
-        <input name="webhookUrl" placeholder="Webhook URL (http://localhost:3000/webhook)" />
-        <input name="liffEndpointUrl" placeholder="LIFF endpoint URL (optional)" />
+        <input name="name" placeholder="Bot name" aria-label="Bot name" />
+        <input
+          name="webhookUrl"
+          placeholder="Webhook URL (http://localhost:3000/webhook)"
+          aria-label="Webhook URL"
+        />
+        <input
+          name="liffEndpointUrl"
+          placeholder="LIFF endpoint URL (optional)"
+          aria-label="LIFF endpoint URL (optional)"
+        />
         <button class="primary" type="submit">Create channel</button>
       </form>
+      <div class="new-provider">
+        <button type="button" class="link" id="toggle-provider-form">+ New Provider</button>
+      </div>
+      <form class="stack" id="provider-form" hidden>
+        <input name="name" placeholder="Provider name" aria-label="Provider name" />
+        <button class="primary" type="submit">Create provider</button>
+      </form>
       <ul class="list" id="channels"></ul>
-      <div id="channel-detail"></div>
-      <h2>Virtual Users <button class="link" id="toggle-user-form">+ New User</button></h2>
+      <div id="details"></div>
+      <h2>
+        Virtual Users
+        <button type="button" class="link" id="toggle-user-form">+ New User</button>
+      </h2>
+      <p class="hint" id="users-hint" hidden></p>
       <form class="stack" id="user-form" hidden>
-        <input name="displayName" placeholder="Display name" required />
-        <input name="pictureUrl" placeholder="Picture URL (optional)" />
-        <input name="statusMessage" placeholder="Status message (optional)" />
+        <input name="displayName" placeholder="Display name" aria-label="Display name" required />
+        <input
+          name="pictureUrl"
+          placeholder="Picture URL (optional)"
+          aria-label="Picture URL (optional)"
+        />
+        <input
+          name="statusMessage"
+          placeholder="Status message (optional)"
+          aria-label="Status message (optional)"
+        />
         <button class="primary" type="submit">Create user</button>
       </form>
       <ul class="list" id="users"></ul>
+      <div id="follows"></div>
       <p class="notice">
         Unofficial development tool. Not affiliated with, endorsed by, or sponsored by LY
         Corporation.
@@ -397,6 +518,7 @@
     <main>
       <header class="bar">
         <span class="title" id="chat-title">Select a channel and a user</span>
+        <span id="chat-friendship"></span>
         <span class="tabs">
           <button data-tab="chat" class="active">Chat</button>
           <button data-tab="webhooks">Webhook Deliveries</button>
@@ -408,7 +530,12 @@
           <div class="composer">
             <button id="follow" title="Send a follow event">Follow</button>
             <button id="unfollow" title="Send an unfollow event">Unfollow</button>
-            <input id="text" placeholder="Type a message as the user…" autocomplete="off" />
+            <input
+              id="text"
+              placeholder="Type a message as the user…"
+              aria-label="Message"
+              autocomplete="off"
+            />
             <label>
               <button type="button" id="pick-image">Image</button>
               <input
@@ -444,14 +571,21 @@
         </div>
       </section>
     </main>
-    <div id="toast"></div>
+    <div id="toast" role="status"></div>
     <script>
       "use strict";
       const state = {
+        providers: [],
         channels: [],
+        loginChannels: [],
         users: [],
+        // At most one of these three is set: what is selected in the channel list.
+        providerId: sessionStorage.getItem("sandbox.providerId"),
         channelId: sessionStorage.getItem("sandbox.channelId"),
+        loginChannelId: sessionStorage.getItem("sandbox.loginChannelId"),
         userId: sessionStorage.getItem("sandbox.userId"),
+        // The open form in the list or a card. The element is kept, so a render keeps its input.
+        form: null,
         tab: "chat",
         feedKey: "",
         menuKey: "",
@@ -490,7 +624,11 @@
         });
         const text = await response.text();
         const body = text ? JSON.parse(text) : {};
-        if (!response.ok) throw new Error(body.message || `HTTP ${response.status}`);
+        if (!response.ok) {
+          const message = body.message || `HTTP ${response.status}`;
+          const detail = body.details?.[0]?.message;
+          throw new Error(detail ? `${message}: ${detail}` : message);
+        }
         return body;
       }
 
@@ -502,20 +640,63 @@
           return null;
         }
       };
-      const channel = () => state.channels.find((c) => c.channelId === state.channelId);
-      const user = () => state.users.find((u) => u.userId === state.userId);
+      const post = (path, body, headers) =>
+        api(path, { method: "POST", body: JSON.stringify(body), headers });
+      const patch = (path, body) => api(path, { method: "PATCH", body: JSON.stringify(body) });
+      const showError = (error) => toast(error.message);
 
-      async function loadChannels() {
-        state.channels = (await api("/_sandbox/channels")).channels;
-        if (!channel()) state.channelId = state.channels[0]?.channelId ?? null;
+      const channel = () => state.channels.find((c) => c.channelId === state.channelId);
+      const loginChannel = () =>
+        state.loginChannels.find((l) => l.loginChannelId === state.loginChannelId);
+      const user = () => state.users.find((u) => u.userId === state.userId);
+      const providerOf = (item) => state.providers.find((p) => p.providerId === item?.providerId);
+      // The provider that is selected, or that owns the selected channel.
+      const provider = () => providerOf(channel() ?? loginChannel() ?? state);
+      const inProvider = (items, p) => items.filter((item) => item.providerId === p.providerId);
+
+      // A bot with at most its own login channel, in a provider the sandbox made for it. It needs
+      // no provider in the UI, and the server deletes all of it together with the channel.
+      function isQuickStart(p) {
+        const bots = inProvider(state.channels, p);
+        return (
+          p.autoCreated &&
+          bots.length === 1 &&
+          inProvider(state.loginChannels, p).every((l) => l.linkedChannelId === bots[0].channelId)
+        );
+      }
+
+      async function load(selection = state) {
+        const [{ providers }, { channels }, { loginChannels }] = await Promise.all([
+          api("/_sandbox/providers"),
+          api("/_sandbox/channels"),
+          api("/_sandbox/login-channels"),
+        ]);
+        Object.assign(state, { providers, channels, loginChannels });
+        await select(selection);
+      }
+
+      async function select({ providerId = null, channelId = null, loginChannelId = null }) {
+        Object.assign(state, { providerId, channelId, loginChannelId });
+        if (!provider()) {
+          const channelId = state.channels[0]?.channelId ?? null;
+          const providerId = channelId ? null : (state.providers[0]?.providerId ?? null);
+          Object.assign(state, { providerId, channelId, loginChannelId: null });
+        }
+        state.users = state.users.filter((u) => u.providerId === provider()?.providerId);
         renderChannels();
+        renderDetails();
+        renderUsers();
         await loadUsers();
       }
 
       async function loadUsers() {
-        state.users = state.channelId
-          ? (await api(`/_sandbox/users?channelId=${encodeURIComponent(state.channelId)}`)).users
+        const id = provider()?.providerId;
+        const users = id
+          ? (await api(`/_sandbox/users?providerId=${encodeURIComponent(id)}`)).users
           : [];
+        // Another provider was selected meanwhile, and loads its own users.
+        if (provider()?.providerId !== id) return;
+        state.users = users;
         if (!user()) state.userId = state.users[0]?.userId ?? null;
         persist();
         renderUsers();
@@ -525,12 +706,227 @@
       }
 
       function persist() {
-        state.channelId
-          ? sessionStorage.setItem("sandbox.channelId", state.channelId)
-          : sessionStorage.removeItem("sandbox.channelId");
-        state.userId
-          ? sessionStorage.setItem("sandbox.userId", state.userId)
-          : sessionStorage.removeItem("sandbox.userId");
+        for (const key of ["providerId", "channelId", "loginChannelId", "userId"]) {
+          state[key]
+            ? sessionStorage.setItem(`sandbox.${key}`, state[key])
+            : sessionStorage.removeItem(`sandbox.${key}`);
+        }
+      }
+
+      function focusKey(key) {
+        [...document.querySelectorAll("[data-key]")].find((el) => el.dataset.key === key)?.focus();
+      }
+
+      // Replacing elements drops the keyboard focus: give it back to the same element, or to the
+      // new one with the same data-key.
+      function render(container, ...children) {
+        const focused = container.contains(document.activeElement) ? document.activeElement : null;
+        container.replaceChildren(...children.flat().filter(Boolean));
+        if (focused?.isConnected) focused.focus();
+        else if (focused?.dataset.key) focusKey(focused.dataset.key);
+      }
+
+      function row({ key, active, title, onclick }, ...children) {
+        return h(
+          "button",
+          {
+            type: "button",
+            class: active ? "row active" : "row",
+            "aria-current": active && "true",
+            "data-key": key,
+            title,
+            onclick,
+          },
+          ...children,
+        );
+      }
+
+      // Calls `submit` with the trimmed fields that aren't empty.
+      function onSubmit(form, submit) {
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const values = {};
+          for (const [key, value] of new FormData(form))
+            if (String(value).trim()) values[key] = String(value).trim();
+          try {
+            await submit(values);
+          } catch (error) {
+            showError(error);
+          }
+        });
+        return form;
+      }
+
+      const field = (name, label) => h("input", { name, placeholder: label, "aria-label": label });
+
+      // Open inline forms by key. Keeping the elements keeps their input across renders.
+      const openForms = new Map();
+
+      // A link that opens an inline form under itself. `build` gets a function that closes it.
+      function formToggle(key, label, build) {
+        const slot = h("div", {}, openForms.get(key));
+        openForms.get(key)?.refresh?.();
+        const button = h(
+          "button",
+          {
+            type: "button",
+            class: "link",
+            "data-key": key,
+            "aria-expanded": String(openForms.has(key)),
+            onclick: () => {
+              if (!openForms.delete(key))
+                openForms.set(
+                  key,
+                  build(() => openForms.delete(key)),
+                );
+              const form = openForms.get(key);
+              slot.replaceChildren(...(form ? [form] : []));
+              button.setAttribute("aria-expanded", String(Boolean(form)));
+              form?.querySelector("input").focus();
+            },
+          },
+          label,
+        );
+        return [button, slot];
+      }
+
+      function messagingChannelForm(p, close) {
+        return onSubmit(
+          h(
+            "form",
+            { class: "stack" },
+            field("name", "Bot name"),
+            field("webhookUrl", "Webhook URL (optional)"),
+            h("button", { class: "primary", type: "submit" }, "Create Messaging API channel"),
+          ),
+          async (values) => {
+            const { channelId } = await post("/_sandbox/channels", {
+              ...values,
+              providerId: p.providerId,
+            });
+            close();
+            await load({ channelId });
+            focusKey(`channel:${channelId}`);
+          },
+        );
+      }
+
+      // LINE links one bot to a login channel; the sandbox also allows only one login channel
+      // per bot, so linked bots aren't offered.
+      function fillLinkSelect(select, p, linkedChannelId) {
+        select.replaceChildren(
+          h("option", { value: "" }, "None"),
+          ...inProvider(state.channels, p)
+            .filter((c) => !c.loginChannelId || c.channelId === linkedChannelId)
+            .map((c) => h("option", { value: c.channelId }, c.name)),
+        );
+        select.value = linkedChannelId ?? "";
+        if (select.selectedIndex === -1) select.value = "";
+      }
+
+      function loginChannelForm(p, close) {
+        const link = h("select", { name: "linkedChannelId" });
+        fillLinkSelect(link, p, null);
+        const form = onSubmit(
+          h(
+            "form",
+            { class: "stack" },
+            field("name", "Login channel name"),
+            field("liffEndpointUrl", "LIFF endpoint URL (optional)"),
+            h("label", { class: "muted" }, "Link to", link),
+            h("button", { class: "primary", type: "submit" }, "Create LINE Login channel"),
+          ),
+          async (values) => {
+            const { loginChannelId } = await post("/_sandbox/login-channels", {
+              ...values,
+              providerId: p.providerId,
+            });
+            close();
+            await load({ loginChannelId });
+            focusKey(`login:${loginChannelId}`);
+          },
+        );
+        // Bots can appear or get linked while the form is open.
+        form.refresh = () => fillLinkSelect(link, p, link.value || null);
+        return form;
+      }
+
+      function channelRow(c, kind) {
+        return h(
+          "li",
+          {},
+          row(
+            {
+              key: `channel:${c.channelId}`,
+              active: c.channelId === state.channelId,
+              title: `${c.name} (${c.channelId})`,
+              onclick: () => select({ channelId: c.channelId }).catch(showError),
+            },
+            h("span", { class: "avatar" }),
+            h("span", { class: "name" }, c.name),
+            kind && h("span", { class: "kind" }, kind),
+          ),
+        );
+      }
+
+      function loginChannelRow(l) {
+        return h(
+          "li",
+          {},
+          row(
+            {
+              key: `login:${l.loginChannelId}`,
+              active: l.loginChannelId === state.loginChannelId,
+              title: `${l.name} (${l.loginChannelId})`,
+              onclick: () => select({ loginChannelId: l.loginChannelId }).catch(showError),
+            },
+            h("span", { class: "avatar login" }),
+            h("span", { class: "name" }, l.name),
+            h("span", { class: "kind" }, "LINE Login"),
+          ),
+        );
+      }
+
+      function providerGroup(p) {
+        return h(
+          "li",
+          { class: "group" },
+          row(
+            {
+              key: `provider:${p.providerId}`,
+              active: p.providerId === state.providerId,
+              title: `${p.name} (${p.providerId})`,
+              onclick: () => select({ providerId: p.providerId }).catch(showError),
+            },
+            h("span", { class: "name" }, p.name),
+            h("span", { class: "badge" }, "Provider"),
+          ),
+          h(
+            "ul",
+            { class: "list" },
+            inProvider(state.channels, p).map((c) => channelRow(c, "Messaging API")),
+            inProvider(state.loginChannels, p).map(loginChannelRow),
+            h(
+              "li",
+              { class: "add" },
+              formToggle(`new-channel:${p.providerId}`, "+ Messaging channel", (close) =>
+                messagingChannelForm(p, close),
+              ),
+              formToggle(`new-login:${p.providerId}`, "+ Login channel", (close) =>
+                loginChannelForm(p, close),
+              ),
+            ),
+          ),
+        );
+      }
+
+      function renderChannels() {
+        render(
+          $("channels"),
+          state.providers.map((p) =>
+            isQuickStart(p) ? channelRow(inProvider(state.channels, p)[0]) : providerGroup(p),
+          ),
+        );
       }
 
       function copyRow(label, value) {
@@ -543,6 +939,7 @@
             "button",
             {
               type: "button",
+              "aria-label": `Copy ${label}`,
               onclick: () =>
                 navigator.clipboard.writeText(value).then(() => toast(`${label} copied`)),
             },
@@ -551,132 +948,285 @@
         );
       }
 
-      function renderChannels() {
-        $("channels").replaceChildren(
-          ...state.channels.map((c) =>
-            h(
-              "li",
-              {
-                class: c.channelId === state.channelId ? "active" : "",
-                title: c.channelId,
-                onclick: () => {
-                  state.channelId = c.channelId;
-                  state.userId = null;
-                  renderChannels();
-                  loadUsers().catch((e) => toast(e.message));
-                },
-              },
-              h("span", { class: "avatar" }),
-              c.name,
-            ),
-          ),
+      function card(kind, name, subtitle, ...children) {
+        return h(
+          "section",
+          { class: "card", "aria-label": `${kind} ${name}` },
+          h("h3", {}, kind),
+          h("div", { class: "muted name", title: name }, name),
+          h("p", { class: "hint" }, subtitle),
+          ...children,
         );
-        const c = channel();
-        if (!c) {
-          $("channel-detail").replaceChildren(
-            h("p", { class: "muted" }, "Create a channel to start."),
-          );
-          return;
-        }
-        const webhook = h("input", { value: c.webhookUrl || "", placeholder: "Webhook URL" });
-        const active = h("input", { type: "checkbox", style: { width: "auto" } });
+      }
+
+      function deleteButton(path, describe, nextSelection) {
+        return h(
+          "button",
+          {
+            type: "button",
+            onclick: async () => {
+              try {
+                if (!confirm(await describe())) return;
+                await api(path, { method: "DELETE" });
+                await load(nextSelection);
+              } catch (e) {
+                showError(e);
+              }
+            },
+          },
+          "Delete",
+        );
+      }
+
+      function messagingCard(c, p) {
+        const path = `/_sandbox/channels/${encodeURIComponent(c.channelId)}`;
+        const webhook = h("input", {
+          value: c.webhookUrl || "",
+          placeholder: "Webhook URL",
+          "aria-label": "Webhook URL",
+        });
+        const active = h("input", { type: "checkbox" });
         active.checked = c.webhookActive;
-        $("channel-detail").replaceChildren(
+        const describeDelete = async () => {
+          if (!isQuickStart(p))
+            return `Delete channel ${c.name}? This keeps the provider's users and login channels.`;
+          // Counted now, because scripts create users while this page is open.
+          const { users } = await api(
+            `/_sandbox/users?providerId=${encodeURIComponent(p.providerId)}`,
+          );
+          const count = `${users.length} user${users.length === 1 ? "" : "s"}`;
+          return `Delete channel ${c.name}? This also deletes its LINE Login channel, LIFF apps, and ${count}.`;
+        };
+        return card(
+          "Messaging API channel",
+          c.name,
+          "For your bot server: webhooks and /v2/bot/*",
+          copyRow("Channel ID", c.channelId),
+          copyRow("Channel secret", c.channelSecret),
+          copyRow("Messaging API token", c.channelAccessToken),
+          copyRow("Bot user ID", c.botUserId),
+          webhook,
+          h("label", { class: "check" }, active, "Webhook active"),
           h(
             "div",
-            { class: "card" },
-            copyRow("Channel ID", c.channelId),
-            copyRow("Secret", c.channelSecret),
-            copyRow("Access token", c.channelAccessToken),
-            copyRow("Login ch. ID", c.loginChannelId),
-            copyRow("Login token", c.loginChannelAccessToken),
-            copyRow("Bot user ID", c.botUserId),
-            ...c.liffApps.map((app) => copyRow("LIFF ID", app.liffId)),
+            { class: "buttons" },
             h(
-              "div",
-              { class: "stack" },
-              webhook,
-              h(
-                "label",
-                { style: { display: "flex", gap: "6px", alignItems: "center" } },
-                active,
-                "Webhook active",
-              ),
-              h(
-                "div",
-                { style: { display: "flex", gap: "6px" } },
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    onclick: async () => {
-                      try {
-                        await api(`/_sandbox/channels/${encodeURIComponent(c.channelId)}`, {
-                          method: "PATCH",
-                          body: JSON.stringify({
-                            webhookUrl: webhook.value.trim() || null,
-                            webhookActive: active.checked,
-                          }),
-                        });
-                        toast("Webhook saved");
-                        await loadChannels();
-                      } catch (e) {
-                        toast(e.message);
-                      }
-                    },
-                  },
-                  "Save webhook",
-                ),
-                h(
-                  "button",
-                  {
-                    type: "button",
-                    onclick: async () => {
-                      if (!confirm(`Delete channel ${c.name}?`)) return;
-                      await api(`/_sandbox/channels/${encodeURIComponent(c.channelId)}`, {
-                        method: "DELETE",
-                      });
-                      state.channelId = null;
-                      await loadChannels();
-                    },
-                  },
-                  "Delete",
-                ),
-              ),
+              "button",
+              {
+                type: "button",
+                "data-key": "save-webhook",
+                onclick: async () => {
+                  try {
+                    await patch(path, {
+                      webhookUrl: webhook.value.trim() || null,
+                      webhookActive: active.checked,
+                    });
+                    toast("Webhook saved");
+                    await load();
+                  } catch (e) {
+                    showError(e);
+                  }
+                },
+              },
+              "Save webhook",
             ),
+            deleteButton(path, describeDelete, isQuickStart(p) ? {} : { providerId: p.providerId }),
           ),
         );
       }
 
+      function loginCard(l, p) {
+        const path = `/_sandbox/login-channels/${encodeURIComponent(l.loginChannelId)}`;
+        const link = h("select", {
+          "data-key": `link:${l.loginChannelId}`,
+          "aria-label": "Linked bot",
+          onchange: async () => {
+            try {
+              await patch(path, { linkedChannelId: link.value || null });
+            } catch (e) {
+              showError(e);
+            }
+            await load().catch(showError);
+          },
+        });
+        fillLinkSelect(link, p, l.linkedChannelId);
+        return card(
+          "LINE Login channel",
+          l.name,
+          "For your LIFF app and the LIFF server API. Not accepted by /v2/bot/*",
+          copyRow("Login channel ID", l.loginChannelId),
+          copyRow("LINE Login token", l.loginChannelAccessToken),
+          h(
+            "div",
+            { class: "kv" },
+            h("span", { class: "muted" }, "Linked bot"),
+            h("span", { class: "link-select" }, link),
+          ),
+          ...l.liffApps.flatMap((app) => [
+            h("hr"),
+            copyRow("LIFF ID", app.liffId),
+            copyRow("LIFF URL", app.liffUrl),
+            copyRow("Endpoint", app.view.url),
+          ]),
+          h(
+            "div",
+            {},
+            formToggle(`new-liff:${l.loginChannelId}`, "+ Add LIFF app", (close) =>
+              onSubmit(
+                h(
+                  "form",
+                  { class: "stack" },
+                  field("url", "LIFF endpoint URL"),
+                  h("button", { class: "primary", type: "submit" }, "Add LIFF app"),
+                ),
+                async ({ url = "" }) => {
+                  // Checked here because the LIFF server API takes any string.
+                  if (!/^https?:\/\//i.test(url))
+                    throw new Error("The LIFF endpoint URL must be an http(s) URL");
+                  // The same API that a script calls on LINE, with the login channel's token.
+                  await post(
+                    "/liff/v1/apps",
+                    { view: { type: "full", url }, description: l.name },
+                    { authorization: `Bearer ${l.loginChannelAccessToken}` },
+                  );
+                  close();
+                  await load();
+                  focusKey(`new-liff:${l.loginChannelId}`);
+                },
+              ),
+            ),
+          ),
+          // A quick-start channel deletes its login channel with itself.
+          !isQuickStart(p) &&
+            h(
+              "div",
+              { class: "buttons" },
+              deleteButton(
+                path,
+                () =>
+                  `Delete login channel ${l.name}? This also deletes its LIFF apps and signs their users out. It keeps the provider's users and bots.`,
+                { providerId: p.providerId },
+              ),
+            ),
+        );
+      }
+
+      function providerCard(p) {
+        const path = `/_sandbox/providers/${encodeURIComponent(p.providerId)}`;
+        const name = h("input", { name: "name", value: p.name, "aria-label": "Provider name" });
+        return card(
+          "Provider",
+          p.name,
+          "User IDs are shared inside a provider and differ between providers",
+          copyRow("Provider ID", p.providerId),
+          onSubmit(
+            h(
+              "form",
+              { class: "stack" },
+              name,
+              h(
+                "div",
+                { class: "buttons" },
+                h("button", { type: "submit", "data-key": "rename-provider" }, "Rename"),
+                deleteButton(
+                  path,
+                  () => `Delete provider ${p.name}? This deletes everything in it.`,
+                  {},
+                ),
+              ),
+            ),
+            async (values) => {
+              if (!values.name) return toast("Enter a provider name");
+              await patch(path, values);
+              toast("Provider renamed");
+              await load();
+            },
+          ),
+        );
+      }
+
+      function renderDetails() {
+        const c = channel();
+        const l = c
+          ? state.loginChannels.find((login) => login.linkedChannelId === c.channelId)
+          : loginChannel();
+        const p = provider();
+        render(
+          $("details"),
+          !p && h("p", { class: "muted" }, "Create a channel to start."),
+          c && messagingCard(c, p),
+          l && loginCard(l, p),
+          p && !c && !l && providerCard(p),
+        );
+      }
+
+      // The label says it too, so friendship never depends on color.
+      const friendshipBadge = (u, c) =>
+        u.followedChannelIds.includes(c.channelId)
+          ? h("span", { class: "badge friend" }, "Friend")
+          : h("span", { class: "badge" }, "Not a friend");
+
       function renderUsers() {
-        $("users").replaceChildren(
-          ...state.users.map((u) => {
-            const picture = safeUrl(u.pictureUrl || "");
+        const c = channel();
+        const u = user();
+        const p = provider();
+        const shared = p && !isQuickStart(p);
+        $("users-hint").hidden = !shared;
+        $("users-hint").textContent = shared ? `Shared by every channel of ${p.name}` : "";
+        render(
+          $("users"),
+          state.users.map((item) => {
+            const picture = item.pictureUrl && safeUrl(item.pictureUrl);
             return h(
               "li",
-              {
-                class: u.userId === state.userId ? "active" : "",
-                title: u.userId,
-                onclick: () => {
-                  state.userId = u.userId;
-                  persist();
-                  renderUsers();
-                  state.feedKey = "";
-                  state.menuKey = "";
-                  refresh();
+              {},
+              row(
+                {
+                  key: `user:${item.userId}`,
+                  active: item.userId === state.userId,
+                  title: `${item.displayName} (${item.userId})`,
+                  onclick: () => {
+                    state.userId = item.userId;
+                    persist();
+                    renderUsers();
+                    state.feedKey = "";
+                    state.menuKey = "";
+                    refresh();
+                  },
                 },
-              },
-              picture
-                ? h("img", { class: "avatar", src: picture, alt: "" })
-                : h("span", { class: "avatar" }),
-              u.displayName,
+                picture
+                  ? h("img", { class: "avatar", src: picture, alt: "" })
+                  : h("span", { class: "avatar" }),
+                h("span", { class: "name" }, item.displayName),
+                c && friendshipBadge(item, c),
+              ),
             );
           }),
         );
-        const c = channel();
-        const u = user();
+        const bots = p ? inProvider(state.channels, p) : [];
+        render(
+          $("follows"),
+          u &&
+            bots.length > 0 &&
+            h(
+              "div",
+              { class: "card", role: "group", "aria-label": `${u.displayName} follows` },
+              h("span", { class: "muted" }, `${u.displayName} follows:`),
+              bots.map((bot) => {
+                const follows = h("input", {
+                  type: "checkbox",
+                  "data-key": `follows:${bot.channelId}`,
+                  onchange: () =>
+                    sendEvent({ type: follows.checked ? "follow" : "unfollow" }, bot.channelId),
+                });
+                follows.checked = u.followedChannelIds.includes(bot.channelId);
+                return h("label", { class: "check" }, follows, bot.name);
+              }),
+            ),
+        );
         $("chat-title").textContent =
           c && u ? `${u.displayName} ↔ ${c.name}` : "Select a channel and a user";
+        $("chat-friendship").replaceChildren(...(c && u ? [friendshipBadge(u, c)] : []));
       }
 
       // Same origin and a whole-path-segment prefix, so http://localhost:5173.evil.example
@@ -695,59 +1245,84 @@
         }
       }
 
-      // LIFF links open the registered endpoint with the virtual user's sandbox token.
-      function resolveUri(uri) {
-        const c = channel();
-        const u = user();
-        const apps = c ? c.liffApps : [];
-        let target = uri;
-        let isLiff = false;
-        const match = /^https:\/\/liff\.line\.me\/([^/?#]+)([^?#]*)(\?[^#]*)?/.exec(uri);
-        if (match) {
-          const app = apps.find((a) => a.liffId === match[1]);
-          if (app && safeUrl(app.view.url)) {
-            const url = new URL(app.view.url);
-            if (match[2]) url.pathname = url.pathname.replace(/\/$/, "") + match[2];
-            new URLSearchParams(match[3] || "").forEach((v, k) => url.searchParams.set(k, v));
-            target = url.toString();
-            isLiff = true;
-          }
-        } else {
-          isLiff = apps.some((a) => isUnderEndpoint(uri, a.view.url));
-        }
-        const safe = safeUrl(target);
-        if (!safe || !isLiff || !u) return safe;
-        const url = new URL(safe);
-        url.searchParams.set("sandbox_token", u.accessToken);
-        url.searchParams.set("sandbox_user_id", u.userId);
-        return url.toString();
+      // The LIFF app that a URI opens, as { app, login }: any app for a liff.line.me link, and
+      // one of this provider for a plain URL under an app's endpoint.
+      function findLiffApp(uri, liffId) {
+        const apps = state.loginChannels.flatMap((login) =>
+          login.liffApps.map((app) => ({ app, login })),
+        );
+        if (liffId) return apps.find(({ app }) => app.liffId === liffId);
+        const p = provider();
+        const isLinked = ({ login }) => login.linkedChannelId === state.channelId;
+        const pathLength = ({ app }) => new URL(app.view.url).pathname.replace(/\/+$/, "").length;
+        return apps
+          .filter(
+            ({ app, login }) =>
+              login.providerId === p?.providerId && isUnderEndpoint(uri, app.view.url),
+          )
+          .sort((a, b) => isLinked(b) - isLinked(a) || pathLength(b) - pathLength(a))[0];
       }
 
-      async function sendEvent(payload) {
-        const c = channel();
+      // Returns { url } to open or { refusal } to show. LIFF links open the registered endpoint
+      // with the virtual user's token for the app's login channel.
+      function resolveUri(uri) {
         const u = user();
-        if (!c || !u) return toast("Select a channel and a user first");
+        const match = /^https:\/\/liff\.line\.me\/([^/?#]+)([^?#]*)(\?[^#]*)?/.exec(uri);
+        const found = findLiffApp(uri, match?.[1]);
+        if (found && found.login.providerId !== provider()?.providerId) {
+          return {
+            refusal: `LIFF app ${found.app.liffId} belongs to provider ${providerOf(found.login)?.name}. ${u?.displayName ?? "The user"} has no account there.`,
+          };
+        }
+        let target = uri;
+        const endpoint = match && found && safeUrl(found.app.view.url);
+        if (endpoint) {
+          const url = new URL(endpoint);
+          if (match[2]) url.pathname = url.pathname.replace(/\/$/, "") + match[2];
+          new URLSearchParams(match[3] || "").forEach((v, k) => url.searchParams.set(k, v));
+          target = url.toString();
+        }
+        const safe = safeUrl(target);
+        if (!safe) return { refusal: "Refusing to open a non-http(s) URI" };
+        const token = u?.loginTokens.find(
+          (t) => t.loginChannelId === found?.login.loginChannelId,
+        )?.accessToken;
+        if (!token) return { url: safe };
+        const url = new URL(safe);
+        url.searchParams.set("sandbox_token", token);
+        url.searchParams.set("sandbox_user_id", u.userId);
+        return { url: url.toString() };
+      }
+
+      // Goes to the selected channel unless the caller names another one of the same provider.
+      async function sendEvent(payload, channelId = channel()?.channelId) {
+        const u = user();
+        if (!channelId || !u) return toast("Select a Messaging API channel and a user first");
         try {
-          const result = await api("/_sandbox/events", {
-            method: "POST",
-            body: JSON.stringify({ channelId: c.channelId, userId: u.userId, ...payload }),
+          const result = await post("/_sandbox/events", {
+            channelId,
+            userId: u.userId,
+            ...payload,
           });
           const d = result.delivery;
           if (!d) toast(`${payload.type} recorded (no active webhook)`);
           else if (!d.success)
             toast(`Webhook failed: ${d.reason} ${d.statusCode ?? ""} ${d.error ?? ""}`);
-          await refresh();
         } catch (e) {
-          toast(e.message);
+          showError(e);
         }
+        // Friendship changed, or a refused event left its checkbox wrong.
+        if (payload.type === "follow" || payload.type === "unfollow")
+          await loadUsers().catch(showError);
+        else await refresh();
       }
 
       function runAction(action) {
         if (!action || typeof action !== "object") return;
         if (action.type === "uri") {
-          const url = resolveUri(String(action.uri || ""));
+          const { url, refusal } = resolveUri(String(action.uri || ""));
           if (url) window.open(url, "_blank", "noopener");
-          else toast("Refusing to open a non-http(s) URI");
+          else toast(refusal);
         } else if (action.type === "postback" || action.type === "datetimepicker") {
           sendEvent({ type: "postback", data: String(action.data ?? "") });
         } else if (action.type === "message") {
@@ -870,12 +1445,18 @@
         const c = channel();
         const u = user();
         if (!c || !u) {
-          $("feed").replaceChildren(h("div", { class: "empty" }, "Select a channel and a user."));
+          const hint = c
+            ? "Create a user to chat with this channel."
+            : provider()
+              ? "Select a Messaging API channel to chat."
+              : "Create a channel and a user to start.";
+          $("feed").replaceChildren(h("div", { class: "empty" }, hint));
           return;
         }
         const { messages } = await api(
           `/_sandbox/messages?channelId=${encodeURIComponent(c.channelId)}&userId=${encodeURIComponent(u.userId)}&limit=200`,
         );
+        if (state.channelId !== c.channelId || state.userId !== u.userId) return;
         const key = `${c.channelId}:${u.userId}:${messages.length}:${messages.at(-1)?.seq ?? 0}`;
         if (key === state.feedKey) return;
         state.feedKey = key;
@@ -893,12 +1474,14 @@
         const u = user();
         const stage = $("richmenu-stage");
         if (!c) {
+          $("richmenu-summary").textContent = "Rich menu: none";
           stage.replaceChildren();
           return;
         }
         const active = await api(
           `/_sandbox/richmenus/active?channelId=${encodeURIComponent(c.channelId)}${u ? `&userId=${encodeURIComponent(u.userId)}` : ""}`,
         );
+        if (state.channelId !== c.channelId || state.userId !== (u?.userId ?? null)) return;
         const key = JSON.stringify([active.richMenu?.richMenuId, active.source]);
         if (key === state.menuKey) return;
         state.menuKey = key;
@@ -932,9 +1515,15 @@
 
       async function refreshDeliveries() {
         const c = channel();
+        if (!c) {
+          const hint = "Select a Messaging API channel to see its webhook deliveries.";
+          $("deliveries").replaceChildren(h("tr", {}, h("td", { colspan: 6 }, hint)));
+          return;
+        }
         const { deliveries } = await api(
-          `/_sandbox/webhooks?limit=100${c ? `&channelId=${encodeURIComponent(c.channelId)}` : ""}`,
+          `/_sandbox/webhooks?limit=100&channelId=${encodeURIComponent(c.channelId)}`,
         );
+        if (state.channelId !== c.channelId) return;
         $("deliveries").replaceChildren(
           ...deliveries.map((d) =>
             h(
@@ -986,50 +1575,43 @@
         };
         reader.readAsDataURL(file);
       });
-      $("toggle-channel-form").addEventListener(
-        "click",
-        () => ($("channel-form").hidden = !$("channel-form").hidden),
-      );
-      $("toggle-user-form").addEventListener(
-        "click",
-        () => ($("user-form").hidden = !$("user-form").hidden),
-      );
-      $("channel-form").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const form = new FormData(e.target);
-        const body = {};
-        for (const [key, value] of form) if (String(value).trim()) body[key] = String(value).trim();
-        try {
-          const created = await api("/_sandbox/channels", {
-            method: "POST",
-            body: JSON.stringify(body),
-          });
-          state.channelId = created.channelId;
-          e.target.reset();
-          e.target.hidden = true;
-          await loadChannels();
-        } catch (error) {
-          toast(error.message);
-        }
+      function setFormOpen(name, open) {
+        $(`${name}-form`).hidden = !open;
+        $(`toggle-${name}-form`).setAttribute("aria-expanded", String(open));
+        if (open) $(`${name}-form`).querySelector("input").focus();
+      }
+      for (const name of ["channel", "provider", "user"]) {
+        setFormOpen(name, false);
+        $(`toggle-${name}-form`).addEventListener("click", () =>
+          setFormOpen(name, $(`${name}-form`).hidden),
+        );
+      }
+      onSubmit($("channel-form"), async (values) => {
+        const { channelId } = await post("/_sandbox/channels", values);
+        $("channel-form").reset();
+        setFormOpen("channel", false);
+        await load({ channelId });
+        focusKey(`channel:${channelId}`);
       });
-      $("user-form").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        if (!state.channelId) return toast("Create a channel first");
-        const form = new FormData(e.target);
-        const body = { channelId: state.channelId };
-        for (const [key, value] of form) if (String(value).trim()) body[key] = String(value).trim();
-        try {
-          const created = await api("/_sandbox/users", {
-            method: "POST",
-            body: JSON.stringify(body),
-          });
-          state.userId = created.userId;
-          e.target.reset();
-          e.target.hidden = true;
-          await loadUsers();
-        } catch (error) {
-          toast(error.message);
-        }
+      onSubmit($("provider-form"), async (values) => {
+        const { providerId } = await post("/_sandbox/providers", values);
+        $("provider-form").reset();
+        setFormOpen("provider", false);
+        await load({ providerId });
+        focusKey(`provider:${providerId}`);
+      });
+      onSubmit($("user-form"), async (values) => {
+        const c = channel();
+        const p = provider();
+        if (!p) return toast("Create a channel first");
+        // Created on a channel, the user is its friend; created on a provider, nobody's.
+        const parent = c ? { channelId: c.channelId } : { providerId: p.providerId };
+        const { userId } = await post("/_sandbox/users", { ...values, ...parent });
+        $("user-form").reset();
+        setFormOpen("user", false);
+        state.userId = userId;
+        await loadUsers();
+        focusKey(`user:${userId}`);
       });
       document.querySelectorAll("[data-tab]").forEach((button) =>
         button.addEventListener("click", () => {
@@ -1043,7 +1625,7 @@
         }),
       );
 
-      loadChannels().catch((e) => toast(e.message));
+      load().catch(showError);
       setInterval(() => {
         if (!document.hidden) refresh();
       }, 1500);

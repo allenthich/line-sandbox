@@ -151,6 +151,8 @@ export interface LiffAdapterOptions {
   readonly liveLiff?: LiveLiff | (() => Promise<LiveLiff>) | undefined;
   /** Sandbox: the messaging channel for `sendMessages` and user lookup. */
   readonly channelId?: string | undefined;
+  /** Sandbox: the LINE Login channel of the LIFF app; picks users and tokens for it. */
+  readonly loginChannelId?: string | undefined;
   /** Sandbox: the user `login()` picks when no token is present. */
   readonly defaultUserId?: string | undefined;
   /** Sandbox: choose the user `login()` signs in as (a persona picker). */
