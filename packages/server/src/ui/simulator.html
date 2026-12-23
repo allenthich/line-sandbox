@@ -139,7 +139,10 @@
         border-left: 1px solid var(--border);
       }
       .group {
-        margin: 4px 0;
+        margin: 4px 0 10px;
+      }
+      .group > button.row {
+        font-weight: 600;
       }
       .add {
         display: grid;
@@ -147,7 +150,7 @@
         gap: 6px;
         padding: 4px 8px;
       }
-      .add form {
+      .add div {
         width: 100%;
       }
       button.row {
@@ -233,12 +236,6 @@
         display: grid;
         gap: 6px;
       }
-      .new-provider {
-        text-align: right;
-        font-size: 12px;
-        margin-bottom: 6px;
-      }
-      .new-provider button,
       .add button.link {
         font-weight: 600;
       }
@@ -533,36 +530,26 @@
     <aside>
       <h1>LINE Sandbox</h1>
       <h2>
-        Channels
-        <button type="button" class="link" id="toggle-channel-form">+ New Channel</button>
+        Providers
+        <button type="button" class="link" id="toggle-provider-form">+ New Provider</button>
       </h2>
-      <p class="hint">
-        Creates a bot and a linked LINE Login channel in their own provider. Use New Provider for
-        several channels that share users.
-      </p>
-      <form class="stack" id="channel-form" hidden>
-        <input name="name" placeholder="Bot name" aria-label="Bot name" />
+      <form class="stack" id="provider-form" hidden>
+        <input name="name" placeholder="Provider name" aria-label="Provider name" />
         <input
           name="webhookUrl"
-          placeholder="Webhook URL (http://localhost:3000/webhook)"
-          aria-label="Webhook URL"
+          placeholder="Bot webhook URL (optional)"
+          aria-label="Bot webhook URL (optional)"
         />
         <input
           name="liffEndpointUrl"
           placeholder="LIFF endpoint URL (optional)"
           aria-label="LIFF endpoint URL (optional)"
         />
-        <button class="primary" type="submit">Create channel</button>
-      </form>
-      <div class="new-provider">
-        <button type="button" class="link" id="toggle-provider-form">+ New Provider</button>
-      </div>
-      <form class="stack" id="provider-form" hidden>
-        <input name="name" placeholder="Provider name" aria-label="Provider name" />
+        <p class="hint">Starts with a Messaging API channel and a linked LINE Login channel.</p>
         <button class="primary" type="submit">Create provider</button>
       </form>
       <ul class="list" id="channels"></ul>
-      <p class="muted" id="start-hint" hidden>Create a channel to start.</p>
+      <p class="muted" id="start-hint" hidden>Create a provider to start.</p>
       <h2>
         Virtual Users
         <button type="button" class="link" id="toggle-user-form">+ New User</button>
@@ -755,9 +742,9 @@
       const provider = () => providerOf(channel() ?? loginChannel() ?? state);
       const inProvider = (items, p) => items.filter((item) => item.providerId === p.providerId);
 
-      // A bot with at most its own login channel, in a provider the sandbox made for it. It needs
-      // no provider in the UI, and the server deletes all of it together with the channel.
-      function isQuickStart(p) {
+      // A provider that the control API made for a bot that named none, with at most the bot's own
+      // login channel. The server deletes all of it together with the bot.
+      function isDeletedWithBot(p) {
         const bots = inProvider(state.channels, p);
         return (
           p.autoCreated &&
@@ -860,6 +847,24 @@
         return form;
       }
 
+      // The provider's name, numbered from its second channel of a kind: Shop, Shop 2, Shop 3.
+      function nextName(p, items) {
+        const taken = new Set(inProvider(items, p).map((item) => item.name));
+        let name = p.name;
+        for (let n = 2; taken.has(name); n++) name = `${p.name} ${n}`;
+        return name;
+      }
+
+      // A name field with a suggestion that stays current until someone types another name.
+      function nameField(label, suggest) {
+        const input = field("name", label);
+        let suggested = (input.value = suggest());
+        const refresh = () => {
+          if (input.value === suggested) suggested = input.value = suggest();
+        };
+        return { input, refresh };
+      }
+
       const field = (name, label) => h("input", { name, placeholder: label, "aria-label": label });
 
       // Open inline forms by key. Keeping the elements keeps their input across renders.
@@ -885,7 +890,7 @@
               const form = openForms.get(key);
               slot.replaceChildren(...(form ? [form] : []));
               button.setAttribute("aria-expanded", String(Boolean(form)));
-              form?.querySelector("input").focus();
+              form?.querySelector("input").select();
             },
           },
           label,
@@ -894,11 +899,12 @@
       }
 
       function messagingChannelForm(p, close) {
-        return onSubmit(
+        const name = nameField("Bot name", () => nextName(p, state.channels));
+        const form = onSubmit(
           h(
             "form",
             { class: "stack" },
-            field("name", "Bot name"),
+            name.input,
             field("webhookUrl", "Webhook URL (optional)"),
             h("button", { class: "primary", type: "submit" }, "Create Messaging API channel"),
           ),
@@ -913,6 +919,8 @@
             focusKey(`channel:${channelId}`);
           },
         );
+        form.refresh = name.refresh;
+        return form;
       }
 
       // LINE links one bot to a login channel; the sandbox also allows only one login channel
@@ -929,13 +937,14 @@
       }
 
       function loginChannelForm(p, close) {
+        const name = nameField("Login channel name", () => nextName(p, state.loginChannels));
         const link = h("select", { name: "linkedChannelId" });
         fillLinkSelect(link, p, null);
         const form = onSubmit(
           h(
             "form",
             { class: "stack" },
-            field("name", "Login channel name"),
+            name.input,
             field("liffEndpointUrl", "LIFF endpoint URL (optional)"),
             h("label", { class: "muted" }, "Link to", link),
             h("button", { class: "primary", type: "submit" }, "Create LINE Login channel"),
@@ -952,11 +961,34 @@
           },
         );
         // Bots can appear or get linked while the form is open.
-        form.refresh = () => fillLinkSelect(link, p, link.value || null);
+        form.refresh = () => {
+          name.refresh();
+          fillLinkSelect(link, p, link.value || null);
+        };
         return form;
       }
 
-      function channelRow(c, kind) {
+      function addChannelForm(p, close) {
+        const forms = {
+          messaging: messagingChannelForm(p, close),
+          login: loginChannelForm(p, close),
+        };
+        const slot = h("div", {}, forms.messaging);
+        const kind = h(
+          "select",
+          {
+            "aria-label": "Channel type",
+            onchange: () => slot.replaceChildren(forms[kind.value]),
+          },
+          h("option", { value: "messaging" }, "Messaging API"),
+          h("option", { value: "login" }, "LINE Login"),
+        );
+        const element = h("div", { class: "stack" }, kind, slot);
+        element.refresh = () => Object.values(forms).forEach((form) => form.refresh());
+        return element;
+      }
+
+      function channelRow(c) {
         return h(
           "li",
           {},
@@ -969,7 +1001,7 @@
             },
             h("span", { class: "avatar" }),
             h("span", { class: "name" }, c.name),
-            kind && h("span", { class: "kind" }, kind),
+            h("span", { class: "kind" }, "Messaging API"),
           ),
         );
       }
@@ -1004,21 +1036,17 @@
               onclick: () => select({ providerId: p.providerId }).catch(showError),
             },
             h("span", { class: "name" }, p.name),
-            h("span", { class: "badge" }, "Provider"),
           ),
           h(
             "ul",
             { class: "list" },
-            inProvider(state.channels, p).map((c) => channelRow(c, "Messaging API")),
+            inProvider(state.channels, p).map(channelRow),
             inProvider(state.loginChannels, p).map(loginChannelRow),
             h(
               "li",
               { class: "add" },
-              formToggle(`new-channel:${p.providerId}`, "+ Messaging channel", (close) =>
-                messagingChannelForm(p, close),
-              ),
-              formToggle(`new-login:${p.providerId}`, "+ Login channel", (close) =>
-                loginChannelForm(p, close),
+              formToggle(`new-channel:${p.providerId}`, "+ Add channel", (close) =>
+                addChannelForm(p, close),
               ),
             ),
           ),
@@ -1026,12 +1054,7 @@
       }
 
       function renderChannels() {
-        render(
-          $("channels"),
-          state.providers.map((p) =>
-            isQuickStart(p) ? channelRow(inProvider(state.channels, p)[0]) : providerGroup(p),
-          ),
-        );
+        render($("channels"), state.providers.map(providerGroup));
       }
 
       function copyRow(label, value) {
@@ -1096,14 +1119,14 @@
         const active = h("input", { type: "checkbox" });
         active.checked = c.webhookActive;
         const describeDelete = async () => {
-          if (!isQuickStart(p))
+          if (!isDeletedWithBot(p))
             return `Delete channel ${c.name}? This keeps the provider's users and login channels.`;
           // Counted now, because scripts create users while this page is open.
           const { users } = await api(
             `/_sandbox/users?providerId=${encodeURIComponent(p.providerId)}`,
           );
           const count = `${users.length} user${users.length === 1 ? "" : "s"}`;
-          return `Delete channel ${c.name}? This also deletes its LINE Login channel, LIFF apps, and ${count}.`;
+          return `Delete channel ${c.name}? This also deletes provider ${p.name}, its LINE Login channel, LIFF apps, and ${count}.`;
         };
         return card(
           "Messaging API channel",
@@ -1138,7 +1161,11 @@
               },
               "Save webhook",
             ),
-            deleteButton(path, describeDelete, isQuickStart(p) ? {} : { providerId: p.providerId }),
+            deleteButton(
+              path,
+              describeDelete,
+              isDeletedWithBot(p) ? {} : { providerId: p.providerId },
+            ),
           ),
         );
       }
@@ -1205,18 +1232,16 @@
               ),
             ),
           ),
-          // A quick-start channel deletes its login channel with itself.
-          !isQuickStart(p) &&
-            h(
-              "div",
-              { class: "buttons" },
-              deleteButton(
-                path,
-                () =>
-                  `Delete login channel ${l.name}? This also deletes its LIFF apps and signs their users out. It keeps the provider's users and bots.`,
-                { providerId: p.providerId },
-              ),
+          h(
+            "div",
+            { class: "buttons" },
+            deleteButton(
+              path,
+              () =>
+                `Delete login channel ${l.name}? This also deletes its LIFF apps and signs their users out. It keeps the provider's users and bots.`,
+              { providerId: p.providerId },
             ),
+          ),
         );
       }
 
@@ -1329,9 +1354,8 @@
         const c = channel();
         const u = user();
         const p = provider();
-        const shared = p && !isQuickStart(p);
-        $("users-hint").hidden = !shared;
-        $("users-hint").textContent = shared ? `Shared by every channel of ${p.name}` : "";
+        $("users-hint").hidden = !p;
+        $("users-hint").textContent = p ? `Shared by every channel of ${p.name}` : "";
         const filter = $("user-filter").value.trim().toLowerCase();
         const users = state.users.filter((item) =>
           `${item.displayName}\n${item.userId}`.toLowerCase().includes(filter),
@@ -1393,7 +1417,7 @@
         const target = c ?? l;
         $("chat-title").textContent =
           state.tab === "settings"
-            ? ((target ?? provider())?.name ?? "Create a channel to start")
+            ? ((target ?? provider())?.name ?? "Create a provider to start")
             : target && u
               ? `${u.displayName} ↔ ${target.name}`
               : "Select a channel and a user";
@@ -1623,7 +1647,7 @@
             ? "Create a user to chat with this channel."
             : provider()
               ? "Select a Messaging API channel to chat."
-              : "Create a channel and a user to start.";
+              : "Create a provider and a user to start.";
           $("feed").replaceChildren(h("div", { class: "empty" }, hint));
           return;
         }
@@ -1767,32 +1791,40 @@
         $(`toggle-${name}-form`).setAttribute("aria-expanded", String(open));
         if (open) $(`${name}-form`).querySelector("input").focus();
       }
-      for (const name of ["channel", "provider", "user"]) {
+      for (const name of ["provider", "user"]) {
         setFormOpen(name, false);
         $(`toggle-${name}-form`).addEventListener("click", () =>
           setFormOpen(name, $(`${name}-form`).hidden),
         );
       }
-      onSubmit($("channel-form"), async (values) => {
-        const { channelId } = await post("/_sandbox/channels", values);
-        $("channel-form").reset();
-        setFormOpen("channel", false);
-        // A new bot needs its secret and token next.
-        showTab("settings");
-        await load({ channelId });
-        focusKey(`channel:${channelId}`);
-      });
-      onSubmit($("provider-form"), async (values) => {
-        const { providerId } = await post("/_sandbox/providers", values);
+      onSubmit($("provider-form"), async ({ name, webhookUrl, liffEndpointUrl }) => {
+        const provider = await post("/_sandbox/providers", { name });
+        const { providerId } = provider;
+        const path = `/_sandbox/providers/${encodeURIComponent(providerId)}`;
+        const channel = { providerId, name: provider.name };
+        let linkedChannelId;
+        try {
+          ({ channelId: linkedChannelId } = await post("/_sandbox/channels", {
+            ...channel,
+            webhookUrl,
+          }));
+          await post("/_sandbox/login-channels", { ...channel, linkedChannelId, liffEndpointUrl });
+        } catch (error) {
+          // A rejected URL leaves no half-made provider, so you can correct it and submit again.
+          await api(path, { method: "DELETE" });
+          throw error;
+        }
         $("provider-form").reset();
         setFormOpen("provider", false);
-        await load({ providerId });
-        focusKey(`provider:${providerId}`);
+        // A new bot needs its secret and token next.
+        showTab("settings");
+        await load({ channelId: linkedChannelId });
+        focusKey(`channel:${linkedChannelId}`);
       });
       onSubmit($("user-form"), async (values) => {
         const c = channel();
         const p = provider();
-        if (!p) return toast("Create a channel first");
+        if (!p) return toast("Create a provider first");
         // Created on a channel, the user is its friend; created on a provider, nobody's.
         const parent = c ? { channelId: c.channelId } : { providerId: p.providerId };
         const { userId } = await post("/_sandbox/users", { ...values, ...parent });

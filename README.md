@@ -31,13 +31,12 @@ These steps use the defaults and take you from an empty sandbox to a bot reply.
    To run it without Docker, use Node.js 24 and run `npm ci && npm start`. This
    keeps the database in memory.
 
-1. Open `http://localhost:4568/`, select **+ New Channel**, and enter your bot's
-   webhook URL. With Docker, the sandbox reaches a bot on your machine at
-   `http://host.docker.internal:<port>/webhook`.
+1. Open `http://localhost:4568/`, select **+ New Provider**, and enter a name and
+   your bot's webhook URL. With Docker, the sandbox reaches a bot on your machine
+   at `http://host.docker.internal:<port>/webhook`.
 
-   This creates a Messaging API channel for your bot and a linked LINE Login
-   channel for your LIFF app, in a provider of their own. To share users between
-   several channels, see
+   The provider starts with a Messaging API channel for your bot and a linked
+   LINE Login channel for your LIFF app. To add more, see
    [Group channels under a provider](#group-channels-under-a-provider).
 
 1. Copy the **Channel secret** and the **Messaging API token** from the channel's
@@ -69,10 +68,10 @@ users:
 - A LIFF app belongs to a LINE Login channel, and each LINE Login channel issues
   its own access token for the user.
 
-**+ New Channel** and `POST /_sandbox/channels` without a `providerId` create
-the provider for you. To put several channels under one provider, select
-**+ New Provider**, and then add channels with **+ Messaging channel** and
-**+ Login channel**. Channels and users can't move to another provider.
+To add a channel to a provider, select **+ Add channel** under it. Channels and
+users can't move to another provider. `POST /_sandbox/channels` without a
+`providerId` creates a provider for the channel, and deleting that channel also
+deletes the provider, unless you added other channels to it.
 
 For a script that does the same, see
 [Seed a provider with several channels](#seed-a-provider-with-several-channels).

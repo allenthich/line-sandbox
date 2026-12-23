@@ -70,7 +70,13 @@ const browse = async (url: string) => {
     if (!(element instanceof window.HTMLElement)) throw new Error(`no ${selector} "${label}"`);
     element.click();
   };
-  return { document, window, texts, hrefs, type, click };
+  const choose = (selector: string, value: string) => {
+    const select = document.querySelector(selector);
+    if (!(select instanceof window.HTMLSelectElement)) throw new Error(`no select ${selector}`);
+    select.value = value;
+    select.dispatchEvent(new window.Event("change"));
+  };
+  return { document, window, texts, hrefs, type, click, choose };
 };
 
 describe("GET /_sandbox/liff/:liffId", () => {
@@ -231,7 +237,7 @@ describe("simulator", () => {
 
     // Another provider has other users, so a filter for the first one's would hide them.
     page.type("#user-filter", "alice");
-    page.click("#channels button", "No LIFF");
+    page.click("#channels ul button", "No LIFF");
     await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual(["Carol ↔ No LIFF"]));
     expect(page.texts("#users .name")).toEqual(["Carol"]);
     expect(page.texts("#open-liff > *")).toEqual([]);
@@ -252,27 +258,64 @@ describe("simulator", () => {
     expect(page.texts("#details code")).toContain(`${url}/_sandbox/liff/${LIFF_ID}`);
     expect(page.texts("#open-liff > *")).toEqual([]);
 
-    page.click("#channels button", "Second");
+    page.click("#channels ul button", "Second");
     expect(visible()).toEqual(["Messaging API channel", "LINE Login channel"]);
     expect(page.texts("#chat-title")).toEqual(["Second"]);
     page.click("#channels button", "Workspace");
     expect(visible()).toEqual(["Provider"]);
     expect(page.texts("#chat-title")).toEqual(["Workspace"]);
 
-    page.click("#channels button", "Test Bot");
+    page.click("#channels ul button", "Test Bot");
     page.click("[data-tab]", "Chat");
     expect(visible()).toEqual([]);
     await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual(["Alice ↔ Test Bot"]));
   });
 
-  it("opens the settings of a channel you create, for its keys", async () => {
-    const { url } = await start();
+  it("starts a provider with a bot and a login channel, and opens the bot's settings", async () => {
+    const { api, url } = await start();
     const page = await browse(`${url}/`);
     await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(1));
-    page.type("#channel-form [name=name]", "Fresh");
-    page.click("#channel-form button", "Create channel");
-    await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual(["Fresh"]));
-    expect(page.texts("#view-settings:not([hidden]) h3")).toContain("Messaging API channel");
+    page.type("#provider-form [name=name]", "Shop");
+    page.type("#provider-form [name=webhookUrl]", "http://localhost:3000/webhook");
+    page.type("#provider-form [name=liffEndpointUrl]", "nope");
+    page.click("#provider-form button", "Create provider");
+    await vi.waitFor(() => expect(page.texts("#toast")[0]).toContain("liffEndpointUrl"));
+    await vi.waitFor(async () =>
+      expect(record((await api.get("/_sandbox/providers")).json)["providers"]).toHaveLength(1),
+    );
+
+    page.type("#provider-form [name=liffEndpointUrl]", "http://localhost:5173/");
+    page.click("#provider-form button", "Create provider");
+    await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual(["Shop"]));
+    expect(page.texts("#channels > li:last-child .name")).toEqual(["Shop", "Shop", "Shop"]);
+    expect(page.texts("#channels > li:last-child .kind")).toEqual(["Messaging API", "LINE Login"]);
+    expect(page.texts("#view-settings:not([hidden]) h3")).toEqual([
+      "Messaging API channel",
+      "LINE Login channel",
+    ]);
+    expect(page.texts("#details code")).toContain("http://localhost:5173/");
+  });
+
+  it("numbers the names it suggests for more channels of a provider", async () => {
+    const { url } = await start({ name: "Shop" });
+    const page = await browse(`${url}/`);
+    await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(1));
+    const add = async (kind: string, created: string) => {
+      page.click("#channels button", "+ Add channel");
+      page.choose("#channels select[aria-label='Channel type']", kind);
+      page.click("#channels form button", "Create");
+      await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual([created]));
+    };
+    await add("messaging", "Shop 2");
+    await add("messaging", "Shop 3");
+    await add("login", "Shop 2");
+    expect(page.texts("#channels ul .name")).toEqual([
+      "Shop",
+      "Shop 2",
+      "Shop 3",
+      "Shop",
+      "Shop 2",
+    ]);
   });
 });
 
