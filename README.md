@@ -40,13 +40,12 @@ These steps use the defaults and take you from an empty sandbox to a bot reply.
    several channels, see
    [Group channels under a provider](#group-channels-under-a-provider).
 
-1. Copy the **Channel secret** and the **Messaging API token** from the
-   simulator into your bot's configuration, and point the bot at the sandbox.
-   Later, find them under **Keys, webhook and LIFF app**. See
-   [Connect a bot](#connect-a-bot).
+1. Copy the **Channel secret** and the **Messaging API token** from the channel's
+   **Settings** tab into your bot's configuration, and point the bot at the
+   sandbox. See [Connect a bot](#connect-a-bot).
 
-1. Select **+ New User**, and then send a message as that user. The bot's reply
-   appears in the chat.
+1. Select **+ New User**, and then send a message as that user on the **Chat**
+   tab. The bot's reply appears there.
 
 ![The simulator showing a provider with two Messaging API channels and a LINE Login channel, and the provider's users, beside a chat in which the bot replies to the user's messages, with buttons that open the LIFF app as that user](docs/simulator.png)
 
@@ -131,8 +130,8 @@ To share the app with your team, use one of these links:
 
 - **Copy link** copies `/_sandbox/liff/<liffId>?userId=<userId>`, which opens
   the app as the selected user.
-- **Test link**, under **Keys, webhook and LIFF app**, is the same link without
-  a user. It lists the provider's users and asks who to open the app as.
+- **Test link**, on the channel's **Settings** tab, is the same link without a
+  user. It lists the provider's users and asks who to open the app as.
 
 The links hold no token, so they keep working after you restart the sandbox with
 the same database. Any other query parameters go to your app. Anyone who can

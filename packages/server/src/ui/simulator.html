@@ -257,17 +257,15 @@
       }
       .kv {
         display: grid;
-        grid-template-columns: 126px minmax(0, 1fr) auto;
+        grid-template-columns: 150px minmax(0, 1fr) auto;
         gap: 6px;
         align-items: center;
       }
       .kv code {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-size: 11px;
+        overflow-wrap: anywhere;
+        font-size: 12px;
         background: var(--bg);
-        padding: 2px 4px;
+        padding: 6px 8px;
         border-radius: 4px;
       }
       .muted {
@@ -337,10 +335,20 @@
       .menu li a .muted {
         font-size: 11px;
       }
-      #settings summary {
-        padding: 6px 8px;
+      .settings {
+        overflow-y: auto;
+        padding: 16px;
+      }
+      .settings .card {
+        max-width: 720px;
+        margin: 0 0 16px;
+        padding: 16px;
+        gap: 10px;
         font-size: 13px;
-        cursor: pointer;
+        background: var(--panel);
+      }
+      .settings .card h3 {
+        font-size: 15px;
       }
       #user-filter {
         margin-bottom: 6px;
@@ -555,10 +563,6 @@
       </form>
       <ul class="list" id="channels"></ul>
       <p class="muted" id="start-hint" hidden>Create a channel to start.</p>
-      <details id="settings" hidden>
-        <summary id="settings-summary"></summary>
-        <div id="details"></div>
-      </details>
       <h2>
         Virtual Users
         <button type="button" class="link" id="toggle-user-form">+ New User</button>
@@ -601,6 +605,7 @@
         <span class="tabs">
           <button data-tab="chat" class="active">Chat</button>
           <button data-tab="webhooks">Webhook Deliveries</button>
+          <button data-tab="settings">Settings</button>
         </span>
       </header>
       <section class="view" id="view-chat">
@@ -648,6 +653,9 @@
             <tbody id="deliveries"></tbody>
           </table>
         </div>
+      </section>
+      <section class="view" id="view-settings" hidden>
+        <div class="settings" id="details"></div>
       </section>
     </main>
     <div id="toast" role="status"></div>
@@ -900,7 +908,7 @@
               providerId: p.providerId,
             });
             close();
-            $("settings").open = true;
+            showTab("settings");
             await load({ channelId });
             focusKey(`channel:${channelId}`);
           },
@@ -938,7 +946,7 @@
               providerId: p.providerId,
             });
             close();
-            $("settings").open = true;
+            showTab("settings");
             await load({ loginChannelId });
             focusKey(`login:${loginChannelId}`);
           },
@@ -1031,7 +1039,7 @@
           "div",
           { class: "kv" },
           h("span", { class: "muted" }, label),
-          h("code", { title: value }, value),
+          h("code", {}, value),
           h(
             "button",
             {
@@ -1251,14 +1259,6 @@
         const l = activeLogin();
         const p = provider();
         $("start-hint").hidden = Boolean(p);
-        $("settings").hidden = !p;
-        $("settings-summary").textContent = c
-          ? l
-            ? "Keys, webhook and LIFF app"
-            : "Keys and webhook"
-          : l
-            ? "Keys and LIFF app"
-            : "Provider settings";
         render(
           $("details"),
           c && messagingCard(c, p),
@@ -1392,9 +1392,15 @@
         const l = activeLogin();
         const target = c ?? l;
         $("chat-title").textContent =
-          target && u ? `${u.displayName} ↔ ${target.name}` : "Select a channel and a user";
-        render($("open-liff"), openLiffButtons(u, l));
-        $("chat-friendship").replaceChildren(...(c && u ? [friendshipBadge(u, c)] : []));
+          state.tab === "settings"
+            ? ((target ?? provider())?.name ?? "Create a channel to start")
+            : target && u
+              ? `${u.displayName} ↔ ${target.name}`
+              : "Select a channel and a user";
+        // Settings belong to the channel, whoever the selected user is.
+        const inChat = state.tab !== "settings";
+        render($("open-liff"), inChat && openLiffButtons(u, l));
+        $("chat-friendship").replaceChildren(...(inChat && c && u ? [friendshipBadge(u, c)] : []));
       }
 
       // Same origin and a whole-path-segment prefix, so http://localhost:5173.evil.example
@@ -1711,7 +1717,7 @@
       async function refresh() {
         try {
           if (state.tab === "chat") await Promise.all([refreshFeed(), refreshRichMenu()]);
-          else await refreshDeliveries();
+          else if (state.tab === "webhooks") await refreshDeliveries();
         } catch (e) {
           toast(e.message);
         }
@@ -1772,7 +1778,7 @@
         $("channel-form").reset();
         setFormOpen("channel", false);
         // A new bot needs its secret and token next.
-        $("settings").open = true;
+        showTab("settings");
         await load({ channelId });
         focusKey(`channel:${channelId}`);
       });
@@ -1797,17 +1803,17 @@
         await loadUsers();
         focusKey(`user:${userId}`);
       });
-      document.querySelectorAll("[data-tab]").forEach((button) =>
-        button.addEventListener("click", () => {
-          state.tab = button.dataset.tab;
-          document
-            .querySelectorAll("[data-tab]")
-            .forEach((b) => b.classList.toggle("active", b === button));
-          $("view-chat").hidden = state.tab !== "chat";
-          $("view-webhooks").hidden = state.tab !== "webhooks";
-          refresh();
-        }),
-      );
+      function showTab(tab) {
+        state.tab = tab;
+        for (const button of document.querySelectorAll("[data-tab]")) {
+          button.classList.toggle("active", button.dataset.tab === tab);
+          $(`view-${button.dataset.tab}`).hidden = button.dataset.tab !== tab;
+        }
+        renderUsers();
+        refresh();
+      }
+      for (const button of document.querySelectorAll("[data-tab]"))
+        button.addEventListener("click", () => showTab(button.dataset.tab));
 
       load().catch(showError);
       setInterval(() => {

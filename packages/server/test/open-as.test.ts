@@ -237,20 +237,42 @@ describe("simulator", () => {
     expect(page.texts("#open-liff > *")).toEqual([]);
   });
 
-  it("keeps the channel settings folded until opened, and across channels", async () => {
+  it("shows the selected channel's settings in their own tab", async () => {
     const { api, url } = await start();
     await api.post("/_sandbox/channels", { name: "Second" });
+    await api.post("/_sandbox/providers", { name: "Workspace" });
     const page = await browse(`${url}/`);
     await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(1));
-    const settings = () => page.document.querySelector("#settings");
-    expect(settings()?.hasAttribute("open")).toBe(false);
-    expect(page.texts("#settings-summary")).toEqual(["Keys, webhook and LIFF app"]);
-    expect(page.texts("#details code")).toContain(`${url}/_sandbox/liff/${LIFF_ID}`);
+    const visible = () => page.texts(".view:not([hidden]) h3");
+    expect(visible()).toEqual([]);
 
-    settings()?.setAttribute("open", "");
+    page.click("[data-tab]", "Settings");
+    expect(visible()).toEqual(["Messaging API channel", "LINE Login channel"]);
+    expect(page.texts("#chat-title")).toEqual(["Test Bot"]);
+    expect(page.texts("#details code")).toContain(`${url}/_sandbox/liff/${LIFF_ID}`);
+    expect(page.texts("#open-liff > *")).toEqual([]);
+
     page.click("#channels button", "Second");
-    expect(page.texts("#details h3")).toContain("Messaging API channel");
-    expect(settings()?.hasAttribute("open")).toBe(true);
+    expect(visible()).toEqual(["Messaging API channel", "LINE Login channel"]);
+    expect(page.texts("#chat-title")).toEqual(["Second"]);
+    page.click("#channels button", "Workspace");
+    expect(visible()).toEqual(["Provider"]);
+    expect(page.texts("#chat-title")).toEqual(["Workspace"]);
+
+    page.click("#channels button", "Test Bot");
+    page.click("[data-tab]", "Chat");
+    expect(visible()).toEqual([]);
+    await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual(["Alice ↔ Test Bot"]));
+  });
+
+  it("opens the settings of a channel you create, for its keys", async () => {
+    const { url } = await start();
+    const page = await browse(`${url}/`);
+    await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(1));
+    page.type("#channel-form [name=name]", "Fresh");
+    page.click("#channel-form button", "Create channel");
+    await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual(["Fresh"]));
+    expect(page.texts("#view-settings:not([hidden]) h3")).toContain("Messaging API channel");
   });
 });
 
