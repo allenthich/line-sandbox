@@ -73,8 +73,8 @@ Also set it when you serve several LIFF apps from one origin, such as
 the other app's token. With `loginChannelId`, the adapter discards that token
 and throws an error that names both channels. Reload the page to sign in again.
 
-If your channel comes from **+ New Channel** in the simulator, you can leave
-`loginChannelId` unset. Live mode ignores it.
+If your provider has only the LINE Login channel that it starts with in the
+simulator, you can leave `loginChannelId` unset. Live mode ignores it.
 
 ## Create an explicit instance
 
