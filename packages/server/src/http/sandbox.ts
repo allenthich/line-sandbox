@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { Effect, Layer, Schema } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
-import { BadRequestError } from "../errors.ts";
+import { Effect, Layer, Predicate, Schema } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { BadRequestError, NotFoundError } from "../errors.ts";
 import { simulateEvent } from "../messaging.ts";
 import { SandboxStore, type Channel, type LiffApp, type LoginChannel } from "../store.ts";
 import { liffAppJson } from "./login.ts";
@@ -163,29 +163,81 @@ const requireLiffId = (liffId: string | undefined, liffEndpointUrl: string | und
             }),
           );
 
-const SIMULATOR_CSP =
+const UI_CSP =
   "default-src 'self'; img-src * data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'";
 
-const simulatorPage = Effect.tryPromise(() =>
-  readFile(new URL("../ui/simulator.html", import.meta.url), "utf8"),
-).pipe(
-  Effect.map((html) =>
-    HttpServerResponse.text(html, {
-      contentType: "text/html; charset=utf-8",
-      headers: { "content-security-policy": SIMULATOR_CSP },
-    }),
-  ),
-  Effect.catch((error) =>
-    Effect.as(
-      Effect.logError("the simulator UI could not be read", error),
-      json({ message: "The simulator UI is missing from this build" }, 500),
+const uiPage = (file: string) =>
+  Effect.tryPromise(() => readFile(new URL(`../ui/${file}`, import.meta.url), "utf8")).pipe(
+    Effect.map((html) =>
+      HttpServerResponse.text(html, {
+        contentType: "text/html; charset=utf-8",
+        headers: { "content-security-policy": UI_CSP },
+      }),
     ),
-  ),
-);
+    Effect.catch((error) =>
+      Effect.as(
+        Effect.logError(`the simulator UI (${file}) could not be read`, error),
+        json({ message: "The simulator UI is missing from this build" }, 500),
+      ),
+    ),
+  );
+
+/** The app's endpoint signed in as the user, like a LIFF link that the user taps in LINE. */
+const signedInEndpoint = Effect.fn("Sandbox.signedInEndpoint")(function* (
+  app: LiffApp,
+  userId: string,
+) {
+  const store = yield* SandboxStore;
+  const user = yield* store
+    .getUser(userId)
+    .pipe(
+      Effect.catchTag("NotFoundError", () =>
+        Effect.fail(new NotFoundError({ message: `User ${userId} is not in this sandbox` })),
+      ),
+    );
+  const token = user.loginTokens.find((t) => t.loginChannelId === app.loginChannelId)?.accessToken;
+  if (token === undefined) {
+    return yield* new BadRequestError({
+      message: `LIFF app ${app.liffId} belongs to another provider. ${user.displayName} has no account there.`,
+    });
+  }
+  // The LIFF server API stores any string as the endpoint.
+  const endpoint = Predicate.isObject(app.body["view"]) ? app.body["view"]["url"] : undefined;
+  if (typeof endpoint !== "string" || !isHttpUrl(endpoint)) {
+    return yield* new BadRequestError({
+      message: `The endpoint of LIFF app ${app.liffId} is not an http(s) URL`,
+    });
+  }
+  const url = new URL(endpoint);
+  const { userId: _, ...extra } = yield* HttpServerRequest.ParsedSearchParams;
+  for (const [key, value] of Object.entries(extra)) {
+    url.searchParams.delete(key);
+    for (const item of [value].flat()) url.searchParams.append(key, item);
+  }
+  url.searchParams.set("sandbox_token", token);
+  url.searchParams.set("sandbox_user_id", user.userId);
+  return url;
+});
 
 const routes = [
   route("GET", "/health", Effect.succeed(json({ ok: true, status: "ok" }))),
-  route("GET", "/", simulatorPage),
+  route("GET", "/", uiPage("simulator.html")),
+  // Under /_sandbox/, so a proxy that forwards only the control API serves it too.
+  route(
+    "GET",
+    "/_sandbox/liff/:liffId",
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      const liffId = yield* param("liffId");
+      const app = (yield* store.listLiffApps()).find((a) => a.liffId === liffId);
+      if (app === undefined) return yield* new NotFoundError({ message: "LIFF app not found" });
+      const userId = yield* query("userId");
+      if (userId === undefined) return yield* uiPage("open-as.html");
+      return HttpServerResponse.redirect(yield* signedInEndpoint(app, userId), {
+        headers: { "cache-control": "no-store" },
+      });
+    }),
+  ),
   route(
     "POST",
     "/_sandbox/providers",

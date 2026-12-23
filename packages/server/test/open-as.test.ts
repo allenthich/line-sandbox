@@ -1,0 +1,238 @@
+import { Browser } from "happy-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type RunningSandbox } from "../src/start.ts";
+import { client, record, seed, text } from "./support.ts";
+
+const running: Array<RunningSandbox> = [];
+const browsers: Array<Browser> = [];
+afterEach(async () => {
+  for (const browser of browsers.splice(0)) {
+    // The simulator polls: let it handle the aborted requests while it still has a document.
+    await browser.abort();
+    await browser.close();
+  }
+  await Promise.all(running.splice(0).map((sandbox) => sandbox.close()));
+});
+
+const LIFF_ID = "2000000000-Member01";
+
+const start = async (channel: Record<string, unknown> = {}) => {
+  const seeded = await seed({
+    liffId: LIFF_ID,
+    liffEndpointUrl: "http://localhost:5173/liff?tab=home#top",
+    ...channel,
+  });
+  running.push(seeded.sandbox);
+  return { ...seeded, url: seeded.sandbox.url };
+};
+
+const open = (url: string) => fetch(url, { redirect: "manual" });
+
+const addLiffApp = async (
+  api: ReturnType<typeof client>,
+  loginChannelAccessToken: string,
+  url: string,
+  description: string,
+) => {
+  const body = { view: { type: "full", url }, description };
+  return text(
+    record((await api.post("/liff/v1/apps", body, loginChannelAccessToken)).json)["liffId"],
+  );
+};
+
+/** Loads a page of the sandbox and runs its scripts. */
+const browse = async (url: string) => {
+  const browser = new Browser({
+    settings: {
+      enableJavaScriptEvaluation: true,
+      suppressInsecureJavaScriptEnvironmentWarning: true,
+    },
+  });
+  browsers.push(browser);
+  const page = browser.newPage();
+  await page.goto(url);
+  const { document, window } = page.mainFrame;
+  const all = (selector: string) => [...document.querySelectorAll(selector)];
+  const texts = (selector: string) => all(selector).map((element) => element.textContent);
+  const hrefs = (selector: string) => all(selector).map((el) => el.getAttribute("href"));
+  const type = (selector: string, value: string) => {
+    const input = document.querySelector(selector);
+    if (!(input instanceof window.HTMLInputElement)) throw new Error(`no input ${selector}`);
+    input.value = value;
+    input.dispatchEvent(new window.Event("input"));
+  };
+  const click = (selector: string, label: string) => {
+    const element = all(selector).find((el) => el.textContent.includes(label));
+    if (!(element instanceof window.HTMLElement)) throw new Error(`no ${selector} "${label}"`);
+    element.click();
+  };
+  return { document, window, texts, hrefs, type, click };
+};
+
+describe("GET /_sandbox/liff/:liffId", () => {
+  it("opens the app's endpoint signed in as the user", async () => {
+    const { api, url, user } = await start();
+    const response = await open(
+      `${url}/_sandbox/liff/${LIFF_ID}?userId=${user.userId}&tab=points&from=qr&sandbox_token=x`,
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.origin + location.pathname + location.hash).toBe(
+      "http://localhost:5173/liff#top",
+    );
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      tab: "points",
+      from: "qr",
+      sandbox_token: user.accessToken,
+      sandbox_user_id: user.userId,
+    });
+    expect(
+      (await api.get("/v2/profile", location.searchParams.get("sandbox_token") ?? "")).json,
+    ).toMatchObject({ userId: user.userId });
+  });
+
+  it("uses the token of the login channel that owns the app", async () => {
+    const { api, url, user, channel } = await start();
+    const providerId = record((await api.get(`/_sandbox/users/${user.userId}`)).json)["providerId"];
+    const other = record(
+      (
+        await api.post("/_sandbox/login-channels", {
+          providerId,
+          liffEndpointUrl: "http://localhost:5174/",
+        })
+      ).json,
+    );
+    const response = await open(
+      `${url}/_sandbox/liff/${text(other["liffId"])}?userId=${user.userId}`,
+    );
+    const token = new URL(response.headers.get("location") ?? "").searchParams.get("sandbox_token");
+    const verified = record((await api.get(`/oauth2/v2.1/verify?access_token=${token}`)).json);
+    expect(verified["client_id"]).toBe(other["loginChannelId"]);
+    expect(verified["client_id"]).not.toBe(channel.loginChannelId);
+  });
+
+  it("rejects unknown apps and users, users of another provider, and unsafe endpoints", async () => {
+    const { api, url, user, channel } = await start();
+    expect((await open(`${url}/_sandbox/liff/nope`)).status).toBe(404);
+
+    const unknown = await open(`${url}/_sandbox/liff/${LIFF_ID}?userId=nope`);
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ message: "User nope is not in this sandbox" });
+
+    const elsewhere = record((await api.post("/_sandbox/channels", { name: "Other" })).json);
+    const stranger = record(
+      (await api.post("/_sandbox/users", { channelId: elsewhere["channelId"] })).json,
+    );
+    const foreign = await open(
+      `${url}/_sandbox/liff/${LIFF_ID}?userId=${text(stranger["userId"])}`,
+    );
+    expect(foreign.status).toBe(400);
+    expect(record(await foreign.json())["message"]).toContain("belongs to another provider");
+
+    const unsafe = await addLiffApp(api, channel.loginChannelAccessToken, "javascript:1", "Unsafe");
+    const refused = await open(`${url}/_sandbox/liff/${unsafe}?userId=${user.userId}`);
+    expect(refused.status).toBe(400);
+    expect(refused.headers.get("location")).toBeNull();
+  });
+
+  it("asks who to open the app as when the link names no user", async () => {
+    const { api, url, user } = await start({ name: "Member app" });
+    const provider = record((await api.get(`/_sandbox/users/${user.userId}`)).json);
+    const markup = "<img src=x onerror=alert(1)>";
+    const bob = record(
+      (
+        await api.post("/_sandbox/users", {
+          providerId: provider["providerId"],
+          displayName: markup,
+        })
+      ).json,
+    );
+    const page = await browse(`${url}/_sandbox/liff/${LIFF_ID}?from=qr`);
+    await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(2));
+    expect(page.document.title).toBe("Open Member app as…");
+    expect(page.texts("#users .name")).toEqual(["Alice", markup]);
+    expect(page.texts("#users .badge")).toEqual(["Friend", "Not a friend"]);
+    expect(page.document.querySelector("#users img")).toBeNull();
+
+    page.type("#filter", "ONERROR");
+    expect(page.hrefs("#users a")).toEqual([
+      `/_sandbox/liff/${LIFF_ID}?from=qr&userId=${text(bob["userId"])}`,
+    ]);
+    page.type("#filter", "nobody");
+    expect(page.texts("#users li")).toEqual([]);
+    expect(page.texts("#status")).toEqual(["No user matches."]);
+  });
+});
+
+describe("simulator", () => {
+  it("opens and shares the LIFF app as the selected user, without a token", async () => {
+    const { api, url, user, channel } = await start();
+    await api.post("/_sandbox/users", { channelId: channel.channelId, displayName: "Bob" });
+    const page = await browse(`${url}/`);
+    await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(2));
+    const link = `${url}/_sandbox/liff/${LIFF_ID}?userId=${user.userId}`;
+    expect(page.hrefs("#open-liff a")).toEqual([link]);
+
+    page.click("#open-liff button", "Copy link");
+    await vi.waitFor(() =>
+      expect(page.texts("#toast")).toEqual(["Copied a link that opens the app as Alice"]),
+    );
+    expect(await page.window.navigator.clipboard.readText()).toBe(link);
+
+    page.type("#user-filter", "bo");
+    expect(page.texts("#users .name")).toEqual(["Bob"]);
+    page.click("#users button", "Bob");
+    expect(page.texts("#chat-title")).toEqual(["Bob ↔ Test Bot"]);
+    expect(page.hrefs("#open-liff a")).not.toEqual([link]);
+    expect(page.texts("#users .name")).toEqual(["Bob"]);
+  });
+
+  it("offers a menu for several LIFF apps, and nothing without one", async () => {
+    const { api, url, user, channel } = await start({ name: "Shop" });
+    const coupons = await addLiffApp(
+      api,
+      channel.loginChannelAccessToken,
+      "http://localhost:5173/coupons",
+      "Coupons",
+    );
+    const second = record((await api.post("/_sandbox/channels", { name: "No LIFF" })).json);
+    await api.post("/_sandbox/users", { channelId: second["channelId"], displayName: "Carol" });
+
+    const page = await browse(`${url}/`);
+    await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(1));
+    expect(page.hrefs("#open-liff li a")).toEqual(
+      [LIFF_ID, coupons].map((id) => `${url}/_sandbox/liff/${id}?userId=${user.userId}`),
+    );
+
+    page.click("#channels button", "No LIFF");
+    await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual(["Carol ↔ No LIFF"]));
+    expect(page.texts("#open-liff > *")).toEqual([]);
+  });
+
+  it("keeps the channel settings folded until opened, and across channels", async () => {
+    const { api, url } = await start();
+    await api.post("/_sandbox/channels", { name: "Second" });
+    const page = await browse(`${url}/`);
+    await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(1));
+    const settings = () => page.document.querySelector("#settings");
+    expect(settings()?.hasAttribute("open")).toBe(false);
+    expect(page.texts("#settings-summary")).toEqual(["Keys, webhook and LIFF app"]);
+    expect(page.texts("#details code")).toContain(`${url}/_sandbox/liff/${LIFF_ID}`);
+
+    settings()?.setAttribute("open", "");
+    page.click("#channels button", "Second");
+    expect(page.texts("#details h3")).toContain("Messaging API channel");
+    expect(settings()?.hasAttribute("open")).toBe(true);
+  });
+});
+
+it("serves UI pages that never turn names and bot payloads into markup", async () => {
+  const { url } = await start();
+  for (const path of ["/", `/_sandbox/liff/${LIFF_ID}`]) {
+    const html = await (await fetch(`${url}${path}`)).text();
+    for (const sink of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"]) {
+      expect(html).not.toContain(sink);
+    }
+  }
+});
