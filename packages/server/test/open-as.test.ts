@@ -7,8 +7,7 @@ const running: Array<RunningSandbox> = [];
 const browsers: Array<Browser> = [];
 afterEach(async () => {
   for (const browser of browsers.splice(0)) {
-    // The simulator polls: let it handle the aborted requests while it still has a document.
-    await browser.abort();
+    await browser.waitUntilComplete();
     await browser.close();
   }
   await Promise.all(running.splice(0).map((sandbox) => sandbox.close()));
@@ -50,7 +49,12 @@ const browse = async (url: string) => {
   });
   browsers.push(browser);
   const page = browser.newPage();
-  await page.goto(url);
+  await page.goto(url, {
+    // No polling and no toast timeout, so a page settles once its requests are done.
+    beforeContentCallback: (window) => {
+      Object.assign(window, { setInterval: () => 0, setTimeout: () => 0 });
+    },
+  });
   const { document, window } = page.mainFrame;
   const all = (selector: string) => [...document.querySelectorAll(selector)];
   const texts = (selector: string) => all(selector).map((element) => element.textContent);
@@ -148,7 +152,7 @@ describe("GET /_sandbox/liff/:liffId", () => {
         })
       ).json,
     );
-    const page = await browse(`${url}/_sandbox/liff/${LIFF_ID}?from=qr`);
+    const page = await browse(`${url}/_sandbox/liff/${LIFF_ID}?from=qr#/points`);
     await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(2));
     expect(page.document.title).toBe("Open Member app as…");
     expect(page.texts("#users .name")).toEqual(["Alice", markup]);
@@ -157,7 +161,7 @@ describe("GET /_sandbox/liff/:liffId", () => {
 
     page.type("#filter", "ONERROR");
     expect(page.hrefs("#users a")).toEqual([
-      `/_sandbox/liff/${LIFF_ID}?from=qr&userId=${text(bob["userId"])}`,
+      `/_sandbox/liff/${LIFF_ID}?from=qr&userId=${text(bob["userId"])}#/points`,
     ]);
     page.type("#filter", "nobody");
     expect(page.texts("#users li")).toEqual([]);
@@ -168,7 +172,10 @@ describe("GET /_sandbox/liff/:liffId", () => {
 describe("simulator", () => {
   it("opens and shares the LIFF app as the selected user, without a token", async () => {
     const { api, url, user, channel } = await start();
-    await api.post("/_sandbox/users", { channelId: channel.channelId, displayName: "Bob" });
+    const bob = record(
+      (await api.post("/_sandbox/users", { channelId: channel.channelId, displayName: "Bob" }))
+        .json,
+    );
     const page = await browse(`${url}/`);
     await vi.waitFor(() => expect(page.texts("#users li")).toHaveLength(2));
     const link = `${url}/_sandbox/liff/${LIFF_ID}?userId=${user.userId}`;
@@ -184,7 +191,9 @@ describe("simulator", () => {
     expect(page.texts("#users .name")).toEqual(["Bob"]);
     page.click("#users button", "Bob");
     expect(page.texts("#chat-title")).toEqual(["Bob ↔ Test Bot"]);
-    expect(page.hrefs("#open-liff a")).not.toEqual([link]);
+    expect(page.hrefs("#open-liff a")).toEqual([
+      `${url}/_sandbox/liff/${LIFF_ID}?userId=${text(bob["userId"])}`,
+    ]);
     expect(page.texts("#users .name")).toEqual(["Bob"]);
   });
 
@@ -205,8 +214,26 @@ describe("simulator", () => {
       [LIFF_ID, coupons].map((id) => `${url}/_sandbox/liff/${id}?userId=${user.userId}`),
     );
 
+    const menu = () => page.document.querySelector("#open-liff .menu");
+    const pressEscapeIn = (selector: string) => {
+      menu()?.setAttribute("open", "");
+      const focused = page.document.querySelector(selector);
+      if (!(focused instanceof page.window.HTMLElement)) throw new Error(`no ${selector}`);
+      focused.focus();
+      focused.dispatchEvent(
+        new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      expect(menu()?.hasAttribute("open")).toBe(false);
+      return page.document.activeElement;
+    };
+    expect(pressEscapeIn("#open-liff li a")).toBe(page.document.querySelector(".menu summary"));
+    expect(pressEscapeIn("#text")).toBe(page.document.querySelector("#text"));
+
+    // Another provider has other users, so a filter for the first one's would hide them.
+    page.type("#user-filter", "alice");
     page.click("#channels button", "No LIFF");
     await vi.waitFor(() => expect(page.texts("#chat-title")).toEqual(["Carol ↔ No LIFF"]));
+    expect(page.texts("#users .name")).toEqual(["Carol"]);
     expect(page.texts("#open-liff > *")).toEqual([]);
   });
 

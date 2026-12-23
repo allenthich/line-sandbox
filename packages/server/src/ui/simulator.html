@@ -281,6 +281,7 @@
         gap: 8px;
         align-items: center;
         flex-wrap: wrap;
+        justify-content: flex-end;
       }
       header.bar .title {
         font-weight: 600;
@@ -301,7 +302,7 @@
         position: absolute;
         right: 0;
         z-index: 1;
-        width: 320px;
+        width: 300px;
         margin: 4px 0 0;
         padding: 6px;
         list-style: none;
@@ -768,12 +769,14 @@
       }
 
       async function select({ providerId = null, channelId = null, loginChannelId = null }) {
+        const previous = provider()?.providerId;
         Object.assign(state, { providerId, channelId, loginChannelId });
         if (!provider()) {
           const channelId = state.channels[0]?.channelId ?? null;
           const providerId = channelId ? null : (state.providers[0]?.providerId ?? null);
           Object.assign(state, { providerId, channelId, loginChannelId: null });
         }
+        if (provider()?.providerId !== previous) $("user-filter").value = "";
         state.users = state.users.filter((u) => u.providerId === provider()?.providerId);
         renderChannels();
         renderDetails();
@@ -1722,17 +1725,17 @@
         sendEvent({ type: "text", text });
       }
 
-      function closeLiffMenu({ focus = false } = {}) {
+      function closeLiffMenu() {
         const menu = document.querySelector(".menu[open]");
         if (!menu) return;
+        if (menu.contains(document.activeElement)) menu.querySelector("summary").focus();
         menu.open = false;
-        if (focus) menu.querySelector("summary").focus();
       }
       document.addEventListener("click", (e) => {
-        if (!e.target.closest(".menu ul, .menu summary")) closeLiffMenu();
+        if (e.target.closest(".menu a") || !e.target.closest(".menu")) closeLiffMenu();
       });
       document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeLiffMenu({ focus: true });
+        if (e.key === "Escape") closeLiffMenu();
       });
       $("user-filter").addEventListener("input", renderUsers);
       $("send").addEventListener("click", sendText);

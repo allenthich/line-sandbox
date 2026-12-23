@@ -148,7 +148,7 @@
         query.set("userId", user.userId);
         const link = el(
           "a",
-          { href: `${location.pathname}?${query}`, title: user.userId },
+          { href: `${location.pathname}?${query}${location.hash}`, title: user.userId },
           avatar(user),
           el("span", { className: "name", textContent: user.displayName }),
         );
