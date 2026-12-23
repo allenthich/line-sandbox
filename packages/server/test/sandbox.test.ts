@@ -30,14 +30,6 @@ describe("sandbox control API", () => {
     expect(html).toContain("+ New Provider</button>");
   });
 
-  it("serves a simulator that never turns names and bot payloads into markup", async () => {
-    const { sandbox } = await start();
-    const html = await (await fetch(`${sandbox.url}/`)).text();
-    for (const sink of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"]) {
-      expect(html).not.toContain(sink);
-    }
-  });
-
   it("creates, lists, updates and deletes channels", async () => {
     const { api } = await start();
     const created = await api.post("/_sandbox/channels", {

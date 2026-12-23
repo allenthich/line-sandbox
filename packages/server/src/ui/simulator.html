@@ -81,7 +81,9 @@
         justify-content: space-between;
         align-items: center;
       }
-      button {
+      button,
+      a.button,
+      .menu summary {
         font: inherit;
         font-size: 13px;
         border: 1px solid var(--border);
@@ -90,15 +92,24 @@
         padding: 5px 10px;
         cursor: pointer;
       }
-      button:hover {
+      a.button {
+        color: inherit;
+        text-decoration: none;
+      }
+      button:hover,
+      a.button:hover {
         border-color: var(--green);
       }
-      button.primary {
+      button.primary,
+      a.primary,
+      .menu summary {
         background: var(--green);
         border-color: var(--green);
         color: #fff;
       }
-      button.primary:hover {
+      button.primary:hover,
+      a.primary:hover,
+      .menu summary:hover {
         background: var(--green-dark);
       }
       button.link {
@@ -246,17 +257,15 @@
       }
       .kv {
         display: grid;
-        grid-template-columns: 126px minmax(0, 1fr) auto;
+        grid-template-columns: 150px minmax(0, 1fr) auto;
         gap: 6px;
         align-items: center;
       }
       .kv code {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-size: 11px;
+        overflow-wrap: anywhere;
+        font-size: 12px;
         background: var(--bg);
-        padding: 2px 4px;
+        padding: 6px 8px;
         border-radius: 4px;
       }
       .muted {
@@ -270,6 +279,7 @@
         gap: 8px;
         align-items: center;
         flex-wrap: wrap;
+        justify-content: flex-end;
       }
       header.bar .title {
         font-weight: 600;
@@ -278,6 +288,70 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         min-width: 0;
+      }
+      #open-liff {
+        display: flex;
+        gap: 6px;
+      }
+      .menu {
+        position: relative;
+      }
+      .menu ul {
+        position: absolute;
+        right: 0;
+        z-index: 1;
+        width: 300px;
+        margin: 4px 0 0;
+        padding: 6px;
+        list-style: none;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        box-shadow: 0 4px 16px #1f293326;
+      }
+      .menu li {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .menu li a {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 8px;
+        border-radius: 6px;
+        font-size: 13px;
+        color: inherit;
+        text-decoration: none;
+      }
+      .menu li a:hover {
+        background: var(--bg);
+      }
+      .menu li a span {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .menu li a .muted {
+        font-size: 11px;
+      }
+      .settings {
+        overflow-y: auto;
+        padding: 16px;
+      }
+      .settings .card {
+        max-width: 720px;
+        margin: 0 0 16px;
+        padding: 16px;
+        gap: 10px;
+        font-size: 13px;
+        background: var(--panel);
+      }
+      .settings .card h3 {
+        font-size: 15px;
+      }
+      #user-filter {
+        margin-bottom: 6px;
       }
       .tabs button.active {
         border-color: var(--green);
@@ -488,7 +562,7 @@
         <button class="primary" type="submit">Create provider</button>
       </form>
       <ul class="list" id="channels"></ul>
-      <div id="details"></div>
+      <p class="muted" id="start-hint" hidden>Create a channel to start.</p>
       <h2>
         Virtual Users
         <button type="button" class="link" id="toggle-user-form">+ New User</button>
@@ -508,6 +582,14 @@
         />
         <button class="primary" type="submit">Create user</button>
       </form>
+      <input
+        type="search"
+        id="user-filter"
+        placeholder="Find a user"
+        aria-label="Find a user"
+        autocomplete="off"
+        hidden
+      />
       <ul class="list" id="users"></ul>
       <div id="follows"></div>
       <p class="notice">
@@ -519,9 +601,11 @@
       <header class="bar">
         <span class="title" id="chat-title">Select a channel and a user</span>
         <span id="chat-friendship"></span>
+        <span id="open-liff"></span>
         <span class="tabs">
           <button data-tab="chat" class="active">Chat</button>
           <button data-tab="webhooks">Webhook Deliveries</button>
+          <button data-tab="settings">Settings</button>
         </span>
       </header>
       <section class="view" id="view-chat">
@@ -569,6 +653,9 @@
             <tbody id="deliveries"></tbody>
           </table>
         </div>
+      </section>
+      <section class="view" id="view-settings" hidden>
+        <div class="settings" id="details"></div>
       </section>
     </main>
     <div id="toast" role="status"></div>
@@ -643,9 +730,25 @@
       const patch = (path, body) => api(path, { method: "PATCH", body: JSON.stringify(body) });
       const showError = (error) => toast(error.message);
 
+      // Browsers offer the clipboard only on HTTPS and localhost, and a shared sandbox may be on
+      // neither.
+      async function copy(text, message) {
+        try {
+          await navigator.clipboard.writeText(text);
+          toast(message);
+        } catch {
+          prompt("Copy this:", text);
+        }
+      }
+
       const channel = () => state.channels.find((c) => c.channelId === state.channelId);
       const loginChannel = () =>
         state.loginChannels.find((l) => l.loginChannelId === state.loginChannelId);
+      // The selected login channel, or the one linked to the selected bot.
+      const activeLogin = () =>
+        state.channelId
+          ? state.loginChannels.find((l) => l.linkedChannelId === state.channelId)
+          : loginChannel();
       const user = () => state.users.find((u) => u.userId === state.userId);
       const providerOf = (item) => state.providers.find((p) => p.providerId === item?.providerId);
       // The provider that is selected, or that owns the selected channel.
@@ -674,12 +777,14 @@
       }
 
       async function select({ providerId = null, channelId = null, loginChannelId = null }) {
+        const previous = provider()?.providerId;
         Object.assign(state, { providerId, channelId, loginChannelId });
         if (!provider()) {
           const channelId = state.channels[0]?.channelId ?? null;
           const providerId = channelId ? null : (state.providers[0]?.providerId ?? null);
           Object.assign(state, { providerId, channelId, loginChannelId: null });
         }
+        if (provider()?.providerId !== previous) $("user-filter").value = "";
         state.users = state.users.filter((u) => u.providerId === provider()?.providerId);
         renderChannels();
         renderDetails();
@@ -803,6 +908,7 @@
               providerId: p.providerId,
             });
             close();
+            showTab("settings");
             await load({ channelId });
             focusKey(`channel:${channelId}`);
           },
@@ -840,6 +946,7 @@
               providerId: p.providerId,
             });
             close();
+            showTab("settings");
             await load({ loginChannelId });
             focusKey(`login:${loginChannelId}`);
           },
@@ -932,14 +1039,13 @@
           "div",
           { class: "kv" },
           h("span", { class: "muted" }, label),
-          h("code", { title: value }, value),
+          h("code", {}, value),
           h(
             "button",
             {
               type: "button",
               "aria-label": `Copy ${label}`,
-              onclick: () =>
-                navigator.clipboard.writeText(value).then(() => toast(`${label} copied`)),
+              onclick: () => copy(value, `${label} copied`),
             },
             "Copy",
           ),
@@ -956,6 +1062,10 @@
           ...children,
         );
       }
+
+      // Without a user, the page behind the link asks for one. The link never holds a token.
+      const openLink = (app, u) =>
+        `${location.origin}/_sandbox/liff/${encodeURIComponent(app.liffId)}${u ? `?userId=${encodeURIComponent(u.userId)}` : ""}`;
 
       function deleteButton(path, describe, nextSelection) {
         return h(
@@ -1065,6 +1175,7 @@
             copyRow("LIFF ID", app.liffId),
             copyRow("LIFF URL", app.liffUrl),
             copyRow("Endpoint", app.view.url),
+            copyRow("Test link", openLink(app)),
           ]),
           h(
             "div",
@@ -1145,13 +1256,11 @@
 
       function renderDetails() {
         const c = channel();
-        const l = c
-          ? state.loginChannels.find((login) => login.linkedChannelId === c.channelId)
-          : loginChannel();
+        const l = activeLogin();
         const p = provider();
+        $("start-hint").hidden = Boolean(p);
         render(
           $("details"),
-          !p && h("p", { class: "muted" }, "Create a channel to start."),
           c && messagingCard(c, p),
           l && loginCard(l, p),
           p && !c && !l && providerCard(p),
@@ -1164,6 +1273,58 @@
           ? h("span", { class: "badge friend" }, "Friend")
           : h("span", { class: "badge" }, "Not a friend");
 
+      function openLiffButtons(u, login) {
+        const apps = login?.liffApps ?? [];
+        if (!u || !apps.length) return [];
+        const open = (app, props, ...children) =>
+          h(
+            "a",
+            { href: openLink(app, u), target: "_blank", rel: "noopener", ...props },
+            ...children,
+          );
+        const copyLink = (app, name) =>
+          h(
+            "button",
+            {
+              type: "button",
+              "data-key": `copy-link:${app.liffId}`,
+              "aria-label": name && `Copy link to ${name}`,
+              onclick: () =>
+                copy(openLink(app, u), `Copied a link that opens the app as ${u.displayName}`),
+            },
+            "Copy link",
+          );
+        if (apps.length === 1) {
+          const props = { class: "button primary", "data-key": "open-liff" };
+          return [open(apps[0], props, "Open LIFF app ↗"), copyLink(apps[0])];
+        }
+        return [
+          h(
+            "details",
+            { class: "menu" },
+            h("summary", { "data-key": "open-liff" }, "Open LIFF app"),
+            h(
+              "ul",
+              {},
+              apps.map((app) => {
+                const name = app.description || login.name;
+                return h(
+                  "li",
+                  {},
+                  open(
+                    app,
+                    { title: app.view.url },
+                    h("span", {}, `${name} ↗`),
+                    h("span", { class: "muted" }, app.view.url),
+                  ),
+                  copyLink(app, `${name} (${app.liffId})`),
+                );
+              }),
+            ),
+          ),
+        ];
+      }
+
       function renderUsers() {
         const c = channel();
         const u = user();
@@ -1171,9 +1332,15 @@
         const shared = p && !isQuickStart(p);
         $("users-hint").hidden = !shared;
         $("users-hint").textContent = shared ? `Shared by every channel of ${p.name}` : "";
+        const filter = $("user-filter").value.trim().toLowerCase();
+        const users = state.users.filter((item) =>
+          `${item.displayName}\n${item.userId}`.toLowerCase().includes(filter),
+        );
+        $("user-filter").hidden = !state.users.length;
         render(
           $("users"),
-          state.users.map((item) => {
+          state.users.length > 0 && !users.length && h("li", { class: "hint" }, "No user matches."),
+          users.map((item) => {
             const picture = item.pictureUrl && safeUrl(item.pictureUrl);
             return h(
               "li",
@@ -1222,9 +1389,18 @@
               }),
             ),
         );
+        const l = activeLogin();
+        const target = c ?? l;
         $("chat-title").textContent =
-          c && u ? `${u.displayName} ↔ ${c.name}` : "Select a channel and a user";
-        $("chat-friendship").replaceChildren(...(c && u ? [friendshipBadge(u, c)] : []));
+          state.tab === "settings"
+            ? ((target ?? provider())?.name ?? "Create a channel to start")
+            : target && u
+              ? `${u.displayName} ↔ ${target.name}`
+              : "Select a channel and a user";
+        // Settings belong to the channel, whoever the selected user is.
+        const inChat = state.tab !== "settings";
+        render($("open-liff"), inChat && openLiffButtons(u, l));
+        $("chat-friendship").replaceChildren(...(inChat && c && u ? [friendshipBadge(u, c)] : []));
       }
 
       // Same origin and a whole-path-segment prefix, so http://localhost:5173.evil.example
@@ -1541,7 +1717,7 @@
       async function refresh() {
         try {
           if (state.tab === "chat") await Promise.all([refreshFeed(), refreshRichMenu()]);
-          else await refreshDeliveries();
+          else if (state.tab === "webhooks") await refreshDeliveries();
         } catch (e) {
           toast(e.message);
         }
@@ -1555,6 +1731,19 @@
         sendEvent({ type: "text", text });
       }
 
+      function closeLiffMenu() {
+        const menu = document.querySelector(".menu[open]");
+        if (!menu) return;
+        if (menu.contains(document.activeElement)) menu.querySelector("summary").focus();
+        menu.open = false;
+      }
+      document.addEventListener("click", (e) => {
+        if (e.target.closest(".menu a") || !e.target.closest(".menu")) closeLiffMenu();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeLiffMenu();
+      });
+      $("user-filter").addEventListener("input", renderUsers);
       $("send").addEventListener("click", sendText);
       $("text").addEventListener("keydown", (e) => {
         if (e.key === "Enter" && !e.isComposing) sendText();
@@ -1588,6 +1777,8 @@
         const { channelId } = await post("/_sandbox/channels", values);
         $("channel-form").reset();
         setFormOpen("channel", false);
+        // A new bot needs its secret and token next.
+        showTab("settings");
         await load({ channelId });
         focusKey(`channel:${channelId}`);
       });
@@ -1606,22 +1797,23 @@
         const parent = c ? { channelId: c.channelId } : { providerId: p.providerId };
         const { userId } = await post("/_sandbox/users", { ...values, ...parent });
         $("user-form").reset();
+        $("user-filter").value = "";
         setFormOpen("user", false);
         state.userId = userId;
         await loadUsers();
         focusKey(`user:${userId}`);
       });
-      document.querySelectorAll("[data-tab]").forEach((button) =>
-        button.addEventListener("click", () => {
-          state.tab = button.dataset.tab;
-          document
-            .querySelectorAll("[data-tab]")
-            .forEach((b) => b.classList.toggle("active", b === button));
-          $("view-chat").hidden = state.tab !== "chat";
-          $("view-webhooks").hidden = state.tab !== "webhooks";
-          refresh();
-        }),
-      );
+      function showTab(tab) {
+        state.tab = tab;
+        for (const button of document.querySelectorAll("[data-tab]")) {
+          button.classList.toggle("active", button.dataset.tab === tab);
+          $(`view-${button.dataset.tab}`).hidden = button.dataset.tab !== tab;
+        }
+        renderUsers();
+        refresh();
+      }
+      for (const button of document.querySelectorAll("[data-tab]"))
+        button.addEventListener("click", () => showTab(button.dataset.tab));
 
       load().catch(showError);
       setInterval(() => {

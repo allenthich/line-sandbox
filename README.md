@@ -40,20 +40,22 @@ These steps use the defaults and take you from an empty sandbox to a bot reply.
    several channels, see
    [Group channels under a provider](#group-channels-under-a-provider).
 
-1. Copy the **Channel secret** and the **Messaging API token** from the
-   simulator into your bot's configuration, and point the bot at the sandbox.
-   See [Connect a bot](#connect-a-bot).
+1. Copy the **Channel secret** and the **Messaging API token** from the channel's
+   **Settings** tab into your bot's configuration, and point the bot at the
+   sandbox. See [Connect a bot](#connect-a-bot).
 
-1. Select **+ New User**, and then send a message as that user. The bot's reply
-   appears in the chat.
+1. Select **+ New User**, and then send a message as that user on the **Chat**
+   tab. The bot's reply appears there.
 
-![The simulator showing a provider with two Messaging API channels and a LINE Login channel, the selected channel's credentials, and the provider's users, beside a chat in which the bot replies to the user's messages](docs/simulator.png)
+![The simulator showing a provider with two Messaging API channels and a LINE Login channel, and the provider's users, beside a chat in which the bot replies to the user's messages, with buttons that open the LIFF app as that user](docs/simulator.png)
 
 In the simulator, you can also do the following:
 
 - Send images and postbacks, and follow or unfollow each of a provider's bots.
 - Click Flex and template buttons in your bot's replies.
 - Tap the active rich menu.
+- Open the channel's LIFF app as the selected user. See
+  [Open a LIFF app as a user](#open-a-liff-app-as-a-user).
 - Read every webhook delivery.
 
 ## Group channels under a provider
@@ -118,6 +120,25 @@ configureLiff({ sandboxUrl: import.meta.env.VITE_LINE_SANDBOX_URL });
 If the provider has several LINE Login channels, also set `loginChannelId`.
 For installation, setup, sandbox-mode behavior, and options, see the
 [`@line-sandbox/liff` README](packages/liff-adapter/README.md).
+
+### Open a LIFF app as a user
+
+In the simulator, select a user, and then select **Open LIFF app**. The app
+opens in a new tab, signed in as that user. You don't copy an access token.
+
+To share the app with your team, use one of these links:
+
+- **Copy link** copies `/_sandbox/liff/<liffId>?userId=<userId>`, which opens
+  the app as the selected user.
+- **Test link**, on the channel's **Settings** tab, is the same link without a
+  user. It lists the provider's users and asks who to open the app as.
+
+The links hold no token, so they keep working after you restart the sandbox with
+the same database. Any other query parameters go to your app. Anyone who can
+reach the sandbox can use the links; see [Network exposure](#network-exposure).
+
+The app must use `@line-sandbox/liff` in sandbox mode, and its LIFF endpoint URL
+must be the address where your testers reach it.
 
 ## Switch to real LINE
 
