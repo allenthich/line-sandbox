@@ -462,6 +462,7 @@ const routes = [
       const store = yield* SandboxStore;
       const deliveries = yield* store.listDeliveries({
         channelId: yield* query("channelId"),
+        userId: yield* query("userId"),
         limit: yield* queryLimit(50),
       });
       return json({ deliveries });

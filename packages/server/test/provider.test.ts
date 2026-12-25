@@ -275,6 +275,7 @@ describe("creating channels", () => {
       channelId: channel["channelId"],
       loginChannelId: channel["loginChannelId"],
       followedChannelIds: [channel["channelId"]],
+      blockedChannelIds: [],
       loginTokens: [
         { loginChannelId: channel["loginChannelId"], accessToken: user["accessToken"] },
       ],

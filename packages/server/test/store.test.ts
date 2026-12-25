@@ -6,7 +6,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { ConflictError } from "../src/errors.ts";
-import { migrate, openDatabase, SandboxStore } from "../src/store.ts";
+import {
+  deliveriesQuery,
+  messagesQuery,
+  migrate,
+  openDatabase,
+  SandboxStore,
+} from "../src/store.ts";
 
 const memory = SandboxStore.layerAt(":memory:");
 
@@ -360,7 +366,8 @@ describe("SandboxStore", () => {
       const apps = rows(old, "liff_apps");
       old.close();
 
-      const db = openDatabase(path);
+      const db = new DatabaseSync(path);
+      migrate(db, 3);
       assert.strictEqual(userVersion(db), 3);
       assert.strictEqual(foreignKeys(db), 1);
       assert.deepStrictEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
@@ -439,6 +446,182 @@ describe("SandboxStore", () => {
         assert.strictEqual((yield* store.findUserByToken("user-token-Uc"))?.userId, LONER);
       }).pipe(Effect.provide(SandboxStore.layerAt(path)));
     }),
+  );
+
+  it.effect("records whose event each stored webhook delivery was, and changes nothing else", () =>
+    Effect.gen(function* () {
+      const path = yield* temporaryDatabase;
+      const old = createVersion2(path);
+      migrate(old, 3);
+      old.exec("DELETE FROM webhook_deliveries");
+      const source = (userId: unknown) => ({ events: [{ source: { type: "user", userId } }] });
+      const deliveries: ReadonlyArray<readonly [string, unknown, string | null]> = [
+        ["9000000000", { destination: "bot", ...source(USER_B) }, USER_B],
+        ["9000000000", { destination: "bot", events: [] }, null],
+        ["1000000000", { destination: "bot", ...source(USER_A) }, USER_A],
+        // The log keeps the deliveries of users who have been deleted since.
+        ["1000000000", source(`U${"d".repeat(32)}`), `U${"d".repeat(32)}`],
+        ["1000000000", source(42), null],
+        ["1000000000", {}, null],
+      ];
+      for (const [channelId, body] of deliveries) {
+        old
+          .prepare(
+            `INSERT INTO webhook_deliveries (channel_id, url, request_body, status_code, success,
+               reason, latency_ms, response_body, error, created_at)
+             VALUES (?, 'http://localhost:3000/webhook', ?, 500, 0, 'ERROR_STATUS_CODE', 5, 'no',
+               'failed', 150)`,
+          )
+          .run(channelId, JSON.stringify(body));
+      }
+      const tables = [...tableNames(old), "sqlite_sequence"];
+      const before = Object.fromEntries(tables.map((table) => [table, rows(old, table)]));
+      old.close();
+
+      const db = openDatabase(path);
+      assert.strictEqual(userVersion(db), 4);
+      assert.deepStrictEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+      for (const table of tables) {
+        assert.isAbove(before[table]?.length ?? 0, 0, table);
+        const expected = before[table]?.map((row, index) =>
+          table === "webhook_deliveries"
+            ? { ...row, user_id: deliveries[index]?.[2] ?? null }
+            : { ...row },
+        );
+        assert.deepStrictEqual(
+          rows(db, table).map((row) => ({ ...row })),
+          expected,
+          table,
+        );
+      }
+      db.close();
+
+      yield* Effect.gen(function* () {
+        const store = yield* SandboxStore;
+        const listed = yield* store.listDeliveries({ channelId: "9000000000" });
+        assert.deepStrictEqual(
+          listed.map((delivery) => delivery.userId),
+          [null, USER_B],
+        );
+        const own = yield* store.listDeliveries({ channelId: "9000000000", userId: USER_B });
+        assert.deepStrictEqual(
+          own.map((delivery) => delivery.requestBody),
+          [deliveries[0]?.[1]],
+        );
+      }).pipe(Effect.provide(SandboxStore.layerAt(path)));
+    }),
+  );
+
+  it("lists messages and deliveries from an index, without sorting", () => {
+    const db = openDatabase(":memory:");
+    const plan = (query: ReturnType<typeof messagesQuery>) =>
+      db
+        .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
+        .all(...query.params)
+        .map((row) => String(row["detail"]));
+    const channelId = "1000000000";
+    const search = (table: string, index: string, columns: string) =>
+      `SEARCH ${table} USING INDEX ${index} (${columns})`;
+
+    // A TEMP B-TREE in a delivery plan, or before the outer SCAN in a message plan, means that
+    // SQLite reads every row of the channel to return the last few.
+    assert.deepStrictEqual(plan(deliveriesQuery({ channelId })), [
+      search("webhook_deliveries", "webhook_deliveries_by_channel", "channel_id=?"),
+    ]);
+    assert.deepStrictEqual(plan(deliveriesQuery({ channelId, userId: USER_A })), [
+      search(
+        "webhook_deliveries",
+        "webhook_deliveries_by_channel_user",
+        "channel_id=? AND user_id=?",
+      ),
+    ]);
+    const messagePlans = [
+      [{ channelId }, search("messages", "messages_by_channel", "channel_id=?")],
+      [
+        { channelId, userId: USER_A },
+        search("messages", "messages_by_channel_user", "channel_id=? AND user_id=?"),
+      ],
+    ] as const;
+    for (const [filter, expected] of messagePlans) {
+      const details = plan(messagesQuery(filter));
+      assert.include(details, expected);
+      // The outer query puts the last few back in order; the inner one must not sort.
+      const inner = details.slice(0, details.indexOf("SCAN (subquery-1)"));
+      assert.isFalse(
+        inner.some((detail) => detail.includes("TEMP B-TREE")),
+        details.join("\n"),
+      );
+    }
+    db.close();
+  });
+
+  it.effect("applies only the filters it is given", () =>
+    Effect.gen(function* () {
+      const store = yield* SandboxStore;
+      const first = yield* store.createChannel({ liffEndpointUrl: "http://localhost:5173" });
+      const second = yield* store.createChannel({ liffEndpointUrl: "http://localhost:5174" });
+      const alice = yield* store.createUser({ channelId: first.channelId });
+      const bob = yield* store.createUser({ channelId: second.channelId });
+      yield* store.insertMessages(
+        (
+          [
+            ["1", first, alice, "inbound"],
+            ["2", first, alice, "outbound"],
+            ["3", second, bob, "inbound"],
+            ["4", second, bob, "outbound"],
+          ] as const
+        ).map(([messageId, channel, user, direction]) => ({
+          messageId,
+          channelId: channel.channelId,
+          userId: user.userId,
+          direction,
+          source: direction === "inbound" ? ("user" as const) : ("push" as const),
+          message: {},
+        })),
+      );
+      const { channelId } = first;
+      const { userId } = bob;
+      for (const [filter, expected] of [
+        [{}, ["1", "2", "3", "4"]],
+        [{ limit: 3 }, ["2", "3", "4"]],
+        [{ channelId }, ["1", "2"]],
+        [{ userId }, ["3", "4"]],
+        [{ direction: "inbound" }, ["1", "3"]],
+        [{ channelId, direction: "outbound" }, ["2"]],
+        [{ channelId, userId }, []],
+      ] as const) {
+        const found = yield* store.listMessages(filter);
+        assert.deepStrictEqual(
+          found.map((message) => message.messageId),
+          [...expected],
+        );
+      }
+
+      const { loginChannelId, providerId } = first;
+      assert.isString(loginChannelId);
+      for (const filter of [
+        { channelId },
+        { loginChannelId: loginChannelId ?? "" },
+        { providerId },
+        { channelId, loginChannelId: loginChannelId ?? "", providerId },
+      ]) {
+        const found = yield* store.listUsers(filter);
+        assert.deepStrictEqual(
+          found.map((user) => user.userId),
+          [alice.userId],
+        );
+      }
+      assert.strictEqual((yield* store.listUsers({})).length, 2);
+      assert.deepStrictEqual(yield* store.listUsers({ channelId: "missing" }), []);
+      assert.deepStrictEqual(
+        yield* store.listUsers({ channelId, providerId: second.providerId }),
+        [],
+      );
+      assert.strictEqual((yield* store.listChannels({ providerId })).length, 1);
+      assert.strictEqual((yield* store.listLoginChannels({ providerId })).length, 1);
+      assert.strictEqual((yield* store.listLiffApps(loginChannelId ?? "")).length, 1);
+      assert.strictEqual((yield* store.listLiffApps()).length, 2);
+    }).pipe(Effect.provide(memory)),
   );
 
   it.effect("makes no provider for unassigned users when there are none", () =>

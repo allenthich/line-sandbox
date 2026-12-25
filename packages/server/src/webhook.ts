@@ -35,6 +35,7 @@ export class WebhookDispatcher extends Context.Service<
       channel: Channel,
       payload: WebhookPayload,
       url: string,
+      userId: string | null,
     ) => Effect.Effect<WebhookDelivery, StoreError>;
   }
 >()("line-sandbox/WebhookDispatcher") {
@@ -50,6 +51,7 @@ export class WebhookDispatcher extends Context.Service<
         channel: Channel,
         payload: WebhookPayload,
         url: string,
+        userId: string | null,
       ) {
         const body = JSON.stringify(payload);
         const request = HttpClientRequest.post(url).pipe(
@@ -75,6 +77,7 @@ export class WebhookDispatcher extends Context.Service<
           const success = status >= 200 && status < 300;
           return yield* store.insertDelivery({
             channelId: channel.channelId,
+            userId,
             url,
             requestBody: payload,
             statusCode: status,
@@ -88,6 +91,7 @@ export class WebhookDispatcher extends Context.Service<
         const failure = classify(result.failure);
         return yield* store.insertDelivery({
           channelId: channel.channelId,
+          userId,
           url,
           requestBody: payload,
           statusCode: null,
