@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0](https://github.com/allenthich/line-sandbox/compare/v0.2.0...v0.3.0) (2026-12-25)
+
+
+### Features
+
+* **server:** index deliveries, filter by userId, and expose blocked channels ([#16](https://github.com/allenthich/line-sandbox/issues/16)) ([c4c884b](https://github.com/allenthich/line-sandbox/commit/c4c884b15212503eb4fb316b3fa426332024ca08))
+* **server:** list channels under their provider in the simulator ([#13](https://github.com/allenthich/line-sandbox/issues/13)) ([456dfec](https://github.com/allenthich/line-sandbox/commit/456dfec9b09f98c75feb9415c28d412a2645cdda))
+* **server:** open a LIFF app as a chosen user ([#12](https://github.com/allenthich/line-sandbox/issues/12)) ([9c00107](https://github.com/allenthich/line-sandbox/commit/9c001077f25a35560c9469d26e1ca4cdc702539a))
+* **server:** redesign simulator as responsive Studio Editor ([#17](https://github.com/allenthich/line-sandbox/issues/17)) ([581bd56](https://github.com/allenthich/line-sandbox/commit/581bd56977109f14f227fe05187a5f01c3d7cd14))
+
 ## [0.2.0](https://github.com/allenthich/line-sandbox/compare/v0.1.0...v0.2.0) (2026-12-15)
 
 
