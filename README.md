@@ -31,7 +31,7 @@ These steps use the defaults and take you from an empty sandbox to a bot reply.
    To run it without Docker, use Node.js 24 and run `npm ci && npm start`. This
    keeps the database in memory.
 
-1. Open `http://localhost:4568/`, select **+ New Provider**, and enter a name and
+1. Open `http://localhost:4568/`, select **Create provider**, and enter a name and
    your bot's webhook URL. With Docker, the sandbox reaches a bot on your machine
    at `http://host.docker.internal:<port>/webhook`.
 
@@ -39,23 +39,27 @@ These steps use the defaults and take you from an empty sandbox to a bot reply.
    LINE Login channel for your LIFF app. To add more, see
    [Group channels under a provider](#group-channels-under-a-provider).
 
-1. Copy the **Channel secret** and the **Messaging API token** from the channel's
-   **Settings** tab into your bot's configuration, and point the bot at the
-   sandbox. See [Connect a bot](#connect-a-bot).
+1. In the bot's **Setup**, select **Copy bot .env**, and paste the variables into
+   your bot's configuration. See [Connect a bot](#connect-a-bot). To check the
+   connection, select **Save & verify**.
 
-1. Select **+ New User**, and then send a message as that user on the **Chat**
-   tab. The bot's reply appears there.
+1. Select **Add user**, create a user, and then send a message as that user. The
+   bot's reply appears in the chat.
 
-![The simulator showing a provider with two Messaging API channels and a LINE Login channel, and the provider's users, beside a chat in which the bot replies to the user's messages, with buttons that open the LIFF app as that user](docs/simulator.png)
+![The simulator showing the providers and their channels, a chat in which a user's message and postback reached the bot with the status of each webhook, and the details of the failed delivery with the bot's response](docs/simulator.png)
 
 In the simulator, you can also do the following:
 
-- Send images and postbacks, and follow or unfollow each of a provider's bots.
-- Click Flex and template buttons in your bot's replies.
+- Send images and postbacks, and add or block each of a provider's bots.
+- Click Flex and template buttons in your bot's replies, including date and time
+  pickers.
 - Tap the active rich menu.
-- Open the channel's LIFF app as the selected user. See
+- Open the channel's LIFF app as the acting user. See
   [Open a LIFF app as a user](#open-a-liff-app-as-a-user).
-- Read every webhook delivery.
+- Select a message or event to read its webhook delivery, send it again, or copy
+  it as a `curl` command. **Log** lists every delivery of the bot.
+- Test a chat between several users: the page's URL names the bot and the user,
+  so open one window for each user.
 
 ## Group channels under a provider
 
@@ -68,7 +72,8 @@ users:
 - A LIFF app belongs to a LINE Login channel, and each LINE Login channel issues
   its own access token for the user.
 
-To add a channel to a provider, select **+ Add channel** under it. Channels and
+To add a channel to a provider, select **⋯** beside it, and then **+ Add
+channel**. Channels and
 users can't move to another provider. `POST /_sandbox/channels` without a
 `providerId` creates a provider for the channel, and deleting that channel also
 deletes the provider, unless you added other channels to it.
@@ -122,14 +127,15 @@ For installation, setup, sandbox-mode behavior, and options, see the
 
 ### Open a LIFF app as a user
 
-In the simulator, select a user, and then select **Open LIFF app**. The app
-opens in a new tab, signed in as that user. You don't copy an access token.
+In the simulator, open a bot, choose the user to act as, and then select
+**LIFF**. The app opens in a new tab, signed in as that user. You don't copy an
+access token.
 
 To share the app with your team, use one of these links:
 
 - **Copy link** copies `/_sandbox/liff/<liffId>?userId=<userId>`, which opens
   the app as the selected user.
-- **Test link**, on the channel's **Settings** tab, is the same link without a
+- **Test link**, on the page of the LINE Login channel, is the same link without a
   user. It lists the provider's users and asks who to open the app as.
 
 The links hold no token, so they keep working after you restart the sandbox with

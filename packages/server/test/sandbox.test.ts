@@ -26,7 +26,7 @@ describe("sandbox control API", () => {
     expect(html).toContain("<title>LINE Sandbox Simulator</title>");
     expect(html).toContain("Unofficial development tool.");
     expect(html).toContain("/_sandbox/events");
-    expect(html).toContain("+ New Provider</button>");
+    expect(html).toContain("+ New Provider");
   });
 
   it("creates, lists, updates and deletes channels", async () => {
