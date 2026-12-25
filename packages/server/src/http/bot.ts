@@ -267,6 +267,7 @@ const messagingRoutes = [
         channel,
         { destination: channel.botUserId, events: [] },
         endpoint,
+        null,
       );
       return json({
         success: delivery.success,

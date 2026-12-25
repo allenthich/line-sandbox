@@ -182,6 +182,41 @@ describe("simulated events and webhooks", () => {
     expect(s.receiver.received).toHaveLength(0);
   });
 
+  it("lists one user's deliveries, however many another user has", async () => {
+    const s = await setup();
+    const bob = record(
+      (await s.api.post("/_sandbox/users", { channelId: s.channel.channelId })).json,
+    );
+    const token = s.channel.channelAccessToken;
+    const deliveries = async (query: string) =>
+      list(
+        record(
+          (await s.api.get(`/_sandbox/webhooks?channelId=${s.channel.channelId}${query}`)).json,
+        )["deliveries"],
+      );
+
+    const sent = record((await event(s, { type: "text", text: "from Alice" })).json);
+    expect(sent["delivery"]).toMatchObject({ userId: s.user.userId });
+    expect((await s.api.post("/v2/bot/channel/webhook/test", {}, token)).status).toBe(200);
+    for (let i = 0; i < 100; i++) {
+      await event(s, { userId: bob["userId"], type: "text", text: `from Bob ${i}` });
+    }
+
+    const recent = await deliveries("&limit=100");
+    expect(recent.map((delivery) => delivery["userId"])).toEqual(
+      Array.from({ length: 100 }, () => bob["userId"]),
+    );
+    expect(await deliveries(`&limit=100&userId=${s.user.userId}`)).toEqual([sent["delivery"]]);
+    expect(await deliveries(`&userId=${"U".padEnd(33, "0")}`)).toEqual([]);
+
+    const all = await deliveries("&limit=1000");
+    expect(all).toHaveLength(102);
+    expect(all.slice(-2)).toMatchObject([
+      { userId: null, requestBody: { events: [] } },
+      { userId: s.user.userId },
+    ]);
+  });
+
   it("rejects events for users of another channel", async () => {
     const s = await setup();
     const other = record((await s.api.post("/_sandbox/channels", {})).json);

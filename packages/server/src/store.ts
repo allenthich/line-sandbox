@@ -107,6 +107,7 @@ export interface SandboxUser {
   readonly channelId: string | null;
   readonly loginChannelId: string | null;
   readonly followedChannelIds: ReadonlyArray<string>;
+  readonly blockedChannelIds: ReadonlyArray<string>;
   readonly loginTokens: ReadonlyArray<LoginToken>;
   readonly createdAt: number;
 }
@@ -165,6 +166,12 @@ export interface MessageFilter {
   readonly limit?: number | undefined;
 }
 
+export interface DeliveryFilter {
+  readonly channelId?: string | undefined;
+  readonly userId?: string | undefined;
+  readonly limit?: number | undefined;
+}
+
 export interface Content {
   readonly contentType: string;
   readonly data: Uint8Array;
@@ -180,6 +187,8 @@ export type DeliveryReason =
 export interface WebhookDelivery {
   readonly id: number;
   readonly channelId: string;
+  /** The user whose action caused the event; null for a webhook endpoint test. */
+  readonly userId: string | null;
   readonly url: string;
   readonly requestBody: unknown;
   readonly statusCode: number | null;
@@ -441,6 +450,16 @@ const MIGRATIONS: ReadonlyArray<string> = [
   ALTER TABLE channels_v3 RENAME TO channels;
   CREATE INDEX channels_by_provider ON channels (provider_id);
   `,
+  `
+  -- Not a foreign key: the delivery log outlives a deleted user.
+  ALTER TABLE webhook_deliveries ADD COLUMN user_id TEXT;
+  UPDATE webhook_deliveries SET user_id = json_extract(request_body, '$.events[0].source.userId')
+    WHERE json_type(request_body, '$.events[0].source.userId') = 'text';
+  CREATE INDEX webhook_deliveries_by_channel ON webhook_deliveries (channel_id, id);
+  CREATE INDEX webhook_deliveries_by_channel_user
+    ON webhook_deliveries (channel_id, user_id, id);
+  CREATE INDEX messages_by_channel ON messages (channel_id, seq);
+  `,
 ];
 
 // Child tables first, so reset() never trips a foreign key.
@@ -469,6 +488,45 @@ const CHANNEL_SELECT = `
 
 const INSERT_LIFF_APP =
   "INSERT INTO liff_apps (liff_id, login_channel_id, body, created_at) VALUES (?, ?, ?, ?)";
+
+/**
+ * A WHERE clause of the given columns only. SQLite can't use an index for
+ * `(? IS NULL OR column = ?)`, so an absent filter must leave no trace in the SQL.
+ */
+const whereEqual = (filter: Readonly<Record<string, SQLInputValue | undefined>>) => {
+  const conditions: Array<string> = [];
+  const params: Array<SQLInputValue> = [];
+  for (const [column, value] of Object.entries(filter)) {
+    if (value !== undefined) {
+      conditions.push(`${column} = ?`);
+      params.push(value);
+    }
+  }
+  return { sql: conditions.length === 0 ? "" : `WHERE ${conditions.join(" AND ")}`, params };
+};
+
+/** Exported, like `deliveriesQuery`, so that a test can check its query plan. */
+export const messagesQuery = (filter: MessageFilter) => {
+  const where = whereEqual({
+    channel_id: filter.channelId,
+    user_id: filter.userId,
+    direction: filter.direction,
+  });
+  return {
+    sql: `SELECT * FROM (
+        SELECT * FROM messages ${where.sql} ORDER BY seq DESC LIMIT ?
+      ) ORDER BY seq`,
+    params: [...where.params, filter.limit ?? 100],
+  };
+};
+
+export const deliveriesQuery = (filter: DeliveryFilter) => {
+  const where = whereEqual({ channel_id: filter.channelId, user_id: filter.userId });
+  return {
+    sql: `SELECT * FROM webhook_deliveries ${where.sql} ORDER BY id DESC LIMIT ?`,
+    params: [...where.params, filter.limit ?? 50],
+  };
+};
 
 const REPLY_TOKEN_TTL_MS = 5 * 60 * 1000;
 const RETRY_KEY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -544,6 +602,7 @@ const toUser = (row: Row): SandboxUser => ({
   channelId: strOrNull(row, "channel_id"),
   loginChannelId: strOrNull(row, "login_channel_id"),
   followedChannelIds: parseStrings(row, "followed_channel_ids"),
+  blockedChannelIds: parseStrings(row, "blocked_channel_ids"),
   loginTokens: toLoginTokens(row),
   createdAt: num(row, "created_at"),
 });
@@ -586,6 +645,7 @@ const toDelivery = (row: Row): WebhookDelivery => {
   return {
     id: num(row, "id"),
     channelId: str(row, "channel_id"),
+    userId: strOrNull(row, "user_id"),
     url: str(row, "url"),
     requestBody: parseJson(row, "request_body"),
     statusCode: statusCode === null || statusCode === undefined ? null : Number(statusCode),
@@ -655,6 +715,8 @@ const USER_SELECT = `
   SELECT s.*, t.token AS access_token,
     (SELECT json_group_array(channel_id ORDER BY rowid) FROM channel_followers
      WHERE user_id = s.user_id AND blocked = 0) AS followed_channel_ids,
+    (SELECT json_group_array(channel_id ORDER BY rowid) FROM channel_followers
+     WHERE user_id = s.user_id AND blocked = 1) AS blocked_channel_ids,
     (SELECT json_group_array(
        json_object('loginChannelId', login_channel_id, 'accessToken', token) ORDER BY rowid)
      FROM login_tokens WHERE user_id = s.user_id) AS login_tokens
@@ -929,10 +991,8 @@ const make = (db: DatabaseSync) => {
     if (filter.providerId !== undefined) {
       yield* getProvider(filter.providerId);
     }
-    const rows = yield* all(
-      `${CHANNEL_SELECT} WHERE (?1 IS NULL OR c.provider_id = ?1) ORDER BY c.rowid`,
-      filter.providerId ?? null,
-    );
+    const where = whereEqual({ "c.provider_id": filter.providerId });
+    const rows = yield* all(`${CHANNEL_SELECT} ${where.sql} ORDER BY c.rowid`, ...where.params);
     return rows.map(toChannel);
   });
 
@@ -995,9 +1055,10 @@ const make = (db: DatabaseSync) => {
     if (filter.providerId !== undefined) {
       yield* getProvider(filter.providerId);
     }
+    const where = whereEqual({ provider_id: filter.providerId });
     const rows = yield* all(
-      "SELECT * FROM login_channels WHERE (?1 IS NULL OR provider_id = ?1) ORDER BY rowid",
-      filter.providerId ?? null,
+      `SELECT * FROM login_channels ${where.sql} ORDER BY rowid`,
+      ...where.params,
     );
     return rows.map(toLoginChannel);
   });
@@ -1173,17 +1234,22 @@ const make = (db: DatabaseSync) => {
     if (filter.providerId !== undefined) {
       yield* getProvider(filter.providerId);
     }
-    const rows = yield* all(
-      `${USER_SELECT}
-       WHERE (?1 IS NULL OR s.provider_id = (SELECT provider_id FROM channels WHERE channel_id = ?1))
-         AND (?2 IS NULL OR s.provider_id =
-               (SELECT provider_id FROM login_channels WHERE login_channel_id = ?2))
-         AND (?3 IS NULL OR s.provider_id = ?3)
-       ORDER BY s.ord`,
-      filter.channelId ?? null,
-      filter.loginChannelId ?? null,
-      filter.providerId ?? null,
-    );
+    const conditions: Array<string> = [];
+    const params: Array<SQLInputValue> = [filter.channelId ?? null, filter.loginChannelId ?? null];
+    if (filter.channelId !== undefined) {
+      conditions.push("s.provider_id = (SELECT provider_id FROM channels WHERE channel_id = ?1)");
+    }
+    if (filter.loginChannelId !== undefined) {
+      conditions.push(
+        "s.provider_id = (SELECT provider_id FROM login_channels WHERE login_channel_id = ?2)",
+      );
+    }
+    if (filter.providerId !== undefined) {
+      conditions.push("s.provider_id = ?3");
+      params.push(filter.providerId);
+    }
+    const where = conditions.length === 0 ? "" : `WHERE ${conditions.join(" AND ")}`;
+    const rows = yield* all(`${USER_SELECT} ${where} ORDER BY s.ord`, ...params);
     return rows.map(toUser);
   });
 
@@ -1290,18 +1356,8 @@ const make = (db: DatabaseSync) => {
   });
 
   const listMessages = Effect.fn("SandboxStore.listMessages")(function* (filter: MessageFilter) {
-    const rows = yield* all(
-      `SELECT * FROM (
-         SELECT * FROM messages
-         WHERE (?1 IS NULL OR channel_id = ?1) AND (?2 IS NULL OR user_id = ?2)
-           AND (?3 IS NULL OR direction = ?3)
-         ORDER BY seq DESC LIMIT ?4
-       ) ORDER BY seq`,
-      filter.channelId ?? null,
-      filter.userId ?? null,
-      filter.direction ?? null,
-      filter.limit ?? 100,
-    );
+    const { sql, params } = messagesQuery(filter);
+    const rows = yield* all(sql, ...params);
     return rows.map(toMessage);
   });
 
@@ -1372,10 +1428,11 @@ const make = (db: DatabaseSync) => {
   ) {
     const now = yield* Clock.currentTimeMillis;
     const row = yield* get(
-      `INSERT INTO webhook_deliveries (channel_id, url, request_body, status_code, success, reason,
-         latency_ms, response_body, error, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+      `INSERT INTO webhook_deliveries (channel_id, user_id, url, request_body, status_code, success,
+         reason, latency_ms, response_body, error, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       delivery.channelId,
+      delivery.userId,
       delivery.url,
       JSON.stringify(delivery.requestBody),
       delivery.statusCode,
@@ -1392,16 +1449,11 @@ const make = (db: DatabaseSync) => {
     return toDelivery(row);
   });
 
-  const listDeliveries = Effect.fn("SandboxStore.listDeliveries")(function* (filter: {
-    readonly channelId?: string | undefined;
-    readonly limit?: number | undefined;
-  }) {
-    const rows = yield* all(
-      `SELECT * FROM webhook_deliveries WHERE (?1 IS NULL OR channel_id = ?1)
-       ORDER BY id DESC LIMIT ?2`,
-      filter.channelId ?? null,
-      filter.limit ?? 50,
-    );
+  const listDeliveries = Effect.fn("SandboxStore.listDeliveries")(function* (
+    filter: DeliveryFilter,
+  ) {
+    const { sql, params } = deliveriesQuery(filter);
+    const rows = yield* all(sql, ...params);
     return rows.map(toDelivery);
   });
 
@@ -1672,10 +1724,8 @@ const make = (db: DatabaseSync) => {
   });
 
   const listLiffApps = Effect.fn("SandboxStore.listLiffApps")(function* (loginChannelId?: string) {
-    const rows = yield* all(
-      "SELECT * FROM liff_apps WHERE (?1 IS NULL OR login_channel_id = ?1) ORDER BY rowid",
-      loginChannelId ?? null,
-    );
+    const where = whereEqual({ login_channel_id: loginChannelId });
+    const rows = yield* all(`SELECT * FROM liff_apps ${where.sql} ORDER BY rowid`, ...where.params);
     return rows.map(toLiffApp);
   });
 

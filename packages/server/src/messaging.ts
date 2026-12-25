@@ -304,6 +304,7 @@ export const simulateEvent = Effect.fn("Sandbox.simulateEvent")(function* (input
           channel,
           { destination: channel.botUserId, events: [event] },
           channel.webhookUrl,
+          user.userId,
         )
       : null;
   return { event, delivery, replyToken, messageId };

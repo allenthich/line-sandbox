@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Option } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 import { startSandbox, type RunningSandbox } from "../src/start.ts";
@@ -233,6 +236,47 @@ describe("sandbox control API", () => {
     expect((await api.post("/_sandbox/users", { userId: "not-a-user-id" })).status).toBe(400);
     expect((await api.delete(`/_sandbox/users/${String(alice["userId"])}`)).status).toBe(200);
     expect((await api.delete(`/_sandbox/users/${String(alice["userId"])}`)).status).toBe(404);
+  });
+
+  it("tells a bot the user blocked from one they never added, also after a restart", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "line-sandbox-"));
+    try {
+      for (const dbPath of [":memory:", join(dir, "sandbox.db")]) {
+        let { api } = await start({ dbPath });
+        const create = async (path: string, body: Record<string, unknown>) =>
+          record((await api.post(`/_sandbox/${path}`, body)).json);
+        const { providerId } = await create("providers", {});
+        const { channelId } = await create("channels", { providerId });
+        const { channelId: neverAdded } = await create("channels", { providerId });
+        const user = await create("users", { providerId });
+        const { userId } = user;
+        const states = async () => {
+          const one = record((await api.get(`/_sandbox/users/${String(userId)}`)).json);
+          const [listed] = list(record((await api.get("/_sandbox/users")).json)["users"]);
+          expect(listed).toEqual(one);
+          return [one["followedChannelIds"], one["blockedChannelIds"]];
+        };
+        const send = (type: string) => api.post("/_sandbox/events", { channelId, userId, type });
+
+        expect(user).toMatchObject({ followedChannelIds: [], blockedChannelIds: [] });
+        await send("follow");
+        expect(await states()).toEqual([[channelId], []]);
+        await send("unfollow");
+        expect(await states()).toEqual([[], [channelId]]);
+        expect((await states()).flat()).not.toContain(neverAdded);
+
+        if (dbPath !== ":memory:") {
+          await running.pop()?.close();
+          ({ api } = await start({ dbPath }));
+          expect(await states()).toEqual([[], [channelId]]);
+        }
+        await send("follow");
+        expect(await states()).toEqual([[channelId], []]);
+        await running.pop()?.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("answers CORS for allowed origins on browser-facing paths only", async () => {

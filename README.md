@@ -222,10 +222,11 @@ curl -s localhost:4568/_sandbox/events -H 'content-type: application/json' \
 ```
 
 A user's `followedChannelIds` lists the bots that the user is a friend of, and
-`loginTokens` lists the user's access token for each LINE Login channel. The
-single `accessToken` is `null` when the provider has several LINE Login channels
-and your request doesn't name one. To name one, add `?loginChannelId=` to
-`GET /_sandbox/users`.
+`blockedChannelIds` lists the bots that the user blocked. A bot in neither list
+was never added. `loginTokens` lists the user's access token for each LINE Login
+channel. The single `accessToken` is `null` when the provider has several LINE
+Login channels and your request doesn't name one. To name one, add
+`?loginChannelId=` to `GET /_sandbox/users`.
 
 ## Configure the server
 
