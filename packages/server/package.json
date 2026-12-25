@@ -1,6 +1,6 @@
 {
   "name": "@line-sandbox/server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "LINE platform emulator: Messaging API, LINE Login, LIFF, a sandbox control API and a simulator UI.",
   "license": "MIT",
