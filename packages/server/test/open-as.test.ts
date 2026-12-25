@@ -42,20 +42,27 @@ const addLiffApp = async (
 
 type Page = Awaited<ReturnType<typeof browse>>;
 
-/** Loads a page of the sandbox and runs its scripts. `rewrite` edits the user JSON it gets. */
-const browse = async (url: string, width = 1280, rewrite?: (body: string) => string) => {
+interface Interception {
+  /** The part of the URL that names the responses to intercept. */
+  readonly path: string;
+  /** Edits the JSON that the page gets, or holds it back. */
+  readonly respond: (body: string) => string | Promise<string>;
+}
+
+/** Loads a page of the sandbox and runs its scripts. */
+const browse = async (url: string, width = 1280, intercept?: Interception) => {
   const browser = new Browser({
     settings: {
       enableJavaScriptEvaluation: true,
       suppressInsecureJavaScriptEnvironmentWarning: true,
-      ...(rewrite === undefined
+      ...(intercept === undefined
         ? {}
         : {
             fetch: {
               interceptor: {
                 afterAsyncResponse: async ({ request, response, window }) =>
-                  request.url.includes("/_sandbox/users")
-                    ? new window.Response(rewrite(await response.text()))
+                  request.url.includes(intercept.path)
+                    ? new window.Response(await intercept.respond(await response.text()))
                     : response,
               },
             },
@@ -458,10 +465,11 @@ describe("simulator", () => {
     const { url, channel } = await start();
     // The user as the server sends them after a block, whether or not it sends the field yet.
     const blocked = { followedChannelIds: [], blockedChannelIds: [channel.channelId] };
-    const page = await browse(`${url}/`, undefined, (body) => {
+    const respond = (body: string) => {
       const users = list(record(JSON.parse(body))["users"]);
       return JSON.stringify({ users: users.map((user) => ({ ...user, ...blocked })) });
-    });
+    };
+    const page = await browse(`${url}/`, undefined, { path: "/_sandbox/users", respond });
     await vi.waitFor(() => expect(page.texts(".banner span")).toEqual(["Alice blocked Test Bot."]));
     expect(header(page)).toBe("Test Botas Alice · Blocked ▾");
     expect(page.texts(".banner button")).toEqual(["Unblock"]);
@@ -550,6 +558,32 @@ describe("simulator", () => {
       `${providerName} 2`,
       "Users",
     ]);
+  });
+
+  it("creates another channel while the chat of the last one still loads", async () => {
+    const { api, url } = await start({ name: "Shop" });
+    let held: Promise<void> | undefined;
+    let release = () => {};
+    const respond = async (body: string) => {
+      await held;
+      return body;
+    };
+    const page = await browse(`${url}/`, undefined, { path: "/_sandbox/webhooks", respond });
+    await vi.waitFor(() => expect(page.texts("#feed")[0]).toContain("No messages"));
+    held = new Promise((resolve) => {
+      release = resolve;
+    });
+    try {
+      for (const name of ["Shop 2", "Shop 3"]) {
+        page.click("#outliner button", "⋯");
+        page.click("#details button", "Create Messaging API channel");
+        await vi.waitFor(() => expect(details(page)).toBe(`${name} · Setup`));
+      }
+    } finally {
+      release();
+    }
+    const channels = list(record((await api.get("/_sandbox/channels")).json)["channels"]);
+    expect(channels.map((channel) => channel["name"])).toEqual(["Shop", "Shop 2", "Shop 3"]);
   });
 
   it("moves the outliner and details into dialogs on a phone", async () => {

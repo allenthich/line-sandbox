@@ -1908,7 +1908,8 @@
       };
 
       // Calls `submit` with the trimmed fields that aren't empty. An error stays under the form
-      // together with what the user typed.
+      // together with what the user typed. `submit` may return a function for what follows, such
+      // as opening the new channel: the form is ready for its next use before that runs.
       function form(key, submit, ...children) {
         return h(
           "form",
@@ -1924,8 +1925,9 @@
               errors.delete(key);
               busy.add(key);
               renderSheet();
+              let next;
               try {
-                await submit(values);
+                next = await submit(values);
                 for (const draft of [...drafts.keys()])
                   if (draft.startsWith(`${key}/`)) drafts.delete(draft);
               } catch (error) {
@@ -1933,6 +1935,7 @@
               }
               busy.delete(key);
               renderAll();
+              if (next) run(next());
             },
           },
           ...children,
@@ -3740,7 +3743,7 @@
               const doc = isLogin
                 ? { kind: "login", id: created.loginChannelId }
                 : { kind: "bot", id: created.channelId };
-              await go(doc, { setup: true });
+              return () => go(doc, { setup: true });
             },
             ...fields,
           ),
@@ -3904,7 +3907,7 @@
                 const payload = { type: "postback", data };
                 if (params) payload.params = parseParams(params);
                 closeSheet();
-                await sendEvent(payload);
+                return () => sendEvent(payload);
               },
               field("postback", "data", "Postback data", {
                 placeholder: "action=ping",
@@ -3948,11 +3951,12 @@
               async ({ value }) => {
                 if (!value) throw new Error(`Pick a ${mode === "time" ? "time" : "date"}`);
                 closeSheet();
-                await sendEvent({
-                  type: "postback",
-                  data: String(action.data ?? ""),
-                  params: { [mode]: value },
-                });
+                return () =>
+                  sendEvent({
+                    type: "postback",
+                    data: String(action.data ?? ""),
+                    params: { [mode]: value },
+                  });
               },
               field(
                 "date",
@@ -4061,8 +4065,10 @@
               statusMessage,
             });
             await loadUsers();
-            await actAs(userId);
-            if (follows) await sendEvent({ type: "follow" });
+            return async () => {
+              await actAs(userId);
+              if (follows) await sendEvent({ type: "follow" }, { channelId: c.channelId, userId });
+            };
           },
           field(key, "displayName", "Display name"),
           c && draftCheck(follow, `Send follow event to ${c.name}`, { initial: true }),
@@ -4099,7 +4105,7 @@
         }
         await loadTree();
         // A new bot needs its secret and token next.
-        await go({ kind: "bot", id: linkedChannelId }, { setup: true });
+        return () => go({ kind: "bot", id: linkedChannelId }, { setup: true });
       }
 
       // ---- Page events ----
